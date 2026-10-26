@@ -5,6 +5,44 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 ## [Não lançado]
 
+### ADR-132, bloco B2 — faixa por script, varredura de irmãos e tokens por rodada (26/10/2026)
+
+- Motivo: os três limites que o ADR-132 deixou para este bloco. A faixa era só declarada pelo autor; metade dos vereditos da série de 39 rodadas citava "irmão" ou "mesmo defeito"; nenhum veredito registrava tokens. [CONFIRMADO]
+- Faixa por script: `python tools/risk_score.py --gatilho <nome>` ou `--nenhum-gatilho --f0 <atributo>` devolve F0, F1 ou F2 com o motivo. Os 7 gatilhos e os 3 atributos de F0 vivem numa constante única desse arquivo, citada pela regra global; nome com erro de digitação e gatilho omitido sem `--nenhum-gatilho` são recusados. [CONFIRMADO]
+- Varredura de irmãos: `python tools/varrer_irmaos.py "texto antigo"` lista cada ocorrência remanescente (busca literal, arquivos rastreados e novos, respeita o .gitignore, deixa CHANGELOG, ADRs e vereditos de fora por padrão) e sai 1 se sobrou algo. [CONFIRMADO]
+- Tokens por rodada: o gravador de vereditos de QA aceita `tokens` e `duracao_s` opcionais no veredito e em cada prova da atestação, recusa tipo errado, guarda o total da rodada anterior na cadeia ao regravar e soma os tokens na listagem. Vereditos antigos continuam válidos. [CONFIRMADO]
+- Prova: canários de risco, de evidência de QA e o novo canário da varredura cobrem os três; o de risco testa as 1.024 combinações de gatilhos e atributos e prova que nenhuma das 1.016 com gatilho resulta F0 ou F1. 17 sabotagens aplicadas em cópia, todas detectadas. [CONFIRMADO]
+- Correção achada ao gravar o primeiro veredito com `tokens` (o do próprio B2): o portão de commit do squad recusava os dois campos novos como chave desconhecida e travava todo commit com eles. Declarados na lista de campos conhecidos do portão; canário novo cruza o veredito com métricas contra o portão, e a sabotagem que remove a declaração faz o canário falhar. [CONFIRMADO]
+
+### ADR-132 — QA proporcional por faixa, cinco princípios de execução e sessão por fase (26/10/2026)
+
+- Motivo: pedido do dono (26/10/2026): "será que precisava de revisao adversarial em tudo? uma tarefa simples dessa?" e "dá pra simplificar? Dá pra cortar? Entao ok!", sem "baixar a qualidade atual". Medição de 130 vereditos: desperdício concentrado em laço (25 de 28 reprovações numa série), nenhum registro de tokens. Pesquisa com 32 fontes em `C:\Users\fabriciosouza\pesquisas\2026-10-26_qa-proporcional-orquestracao-multi-ia\`. [CONFIRMADO]
+- Regra global seção 1: gatilhos de F2 definidos uma vez (regulado, irreversível, número para decisão, dado de empresa saindo da máquina, permissão/segurança/credencial, várias sessões/sistemas/pessoas, regra, release ou ADR); F2 com spec revisada antes, script no meio e process-critic no fim; F1 (sem gatilho) com 1 revisão e máx. 2 rodadas; F0 (sem gatilho, reversível, com cópia, conferível por script) sem subagente; na dúvida, a mais alta. Mandato do process-critic ressalvado para F1/F2 em `qa-critic`, `handoff.md`, `checkpoint.md`, `feature-plan.md`, `traceability`, `CLAUDE.md`, `AGENT-FRAMEWORK.md` e três guias. Seção 3: cinco princípios de execução. Seção 6: sessão por fase a partir do `tools/handoff.py`. [CONFIRMADO]
+- Skill `qa-critic` 1.4.0: o disparo condicional virou a regra das faixas; revisor recebe critério e diff, achado fora do critério vira nota, quem acha não valida. [CONFIRMADO]
+- Limite: a faixa é declarada pelo autor até existir classificador por script (próximo bloco); "máx. 2 rodadas" é proposta a recalibrar com tokens por rodada. [INFERIDO]
+
+### Correção — `bootstrap.ps1` abortava antes de instalar regras globais e qa-critic (25/10/2026)
+
+- Motivo: instalação real num PC novo em 25/10/2026. No Windows PowerShell 5.1, com `$ErrorActionPreference = 'Stop'`, o aviso normal que `ensure-global-wiring.ps1` escreve no stderr virava `NativeCommandError` terminante, mesmo com `2>$null`. O script parava sem mensagem de falha e o passo do `sync-global` (regras globais, qa-critic, skills) nunca rodava. [CONFIRMADO]
+- `bootstrap.ps1`: função única `Invoke-Nativo` roda comando nativo com `ErrorActionPreference = 'Continue'` local, restaurado em `finally`, e devolve o código de saída, que decide. Aplicada às duas chamadas sujeitas ao defeito, `gh auth status` (no PC novo, sem login, abortava antes do fallback `gh auth login`; achado médio da QA r1) e o wiring dos ganchos, e ao sync, que não abortava mas agora avisa quando falha, em vez de dizer "executado". A leitura do `git config` trata stderr como valor ausente. [CONFIRMADO]
+- Prova: instalação em `USERPROFILE` vazio e temporário. Versão antiga: para no wiring, sem `CLAUDE.md` nem `qa-critic.md`. Versão nova: chega ao fim e instala os dois. Sem canário automático: o comportamento depende do PowerShell 5.1 do Windows e o runner é multiplataforma. [CONFIRMADO]
+
+### ADR-131 — Trabalhadores externos orquestrados, portão de dado e trilha com monitor (25/10/2026)
+
+- Motivo: pedido do dono (24 e 25/10/2026): Claude como autor e orquestrador, outras IAs no trabalho de volume ("testes, lentes seguindo regras, simulações [...] podem ser feitas com tokens mais baratos"), e um monitor "simples, claro, preciso, barato" da trilha. [CONFIRMADO]
+- `tools/trabalhador_externo.py`: executor de modelo fora do Claude Code (CLI do Antigravity em modo plano com sandbox, ou modelo local pelo Ollama). Portão de dado fail-closed pela classe declarada em `.agent/classe-de-dado.json`; sem declaração vale `empresa` e só o modelo local roda. Só sai o arquivo pedido, de dentro do repositório; resposta validada por esquema; saída consultiva, que não substitui o qa-critic (ADR-108). [CONFIRMADO]
+- `tools/monitor_trabalhadores.py`: trilha `~/.claude/estado/trabalhadores/registro.jsonl` com resumo e sha256, íntegra em arquivo local, etapas do Claude Code pelo subcomando `evento`, e página HTML autônoma sem token. [CONFIRMADO]
+- `tools/model-policy.json`: seção `trabalhadores_externos` (classes de dado e 4 trabalhadores) e IDs da geração atual (fable 5.1, opus 5.5, sonnet 5.5, haiku 5.5), com o motivo no próprio arquivo. [CONFIRMADO]
+- Prova: `tools/test_trabalhador_externo.py` (16 grupos de casos mais 9 da correção da QA r1, sem rede); 9 sabotagens provadas em cópia; teste real com Gemini Flash e Qwen local em repositório sintético. QA isolada Opus em 3 rodadas: r1 e r2 reprovaram (5 e 2 médios, com furos de saída de dado pelo pedido, pelo endereço e pelo proxy do modelo local), r3 aprovou com ressalvas baixas, corrigidas com canário. [CONFIRMADO]
+
+### Skill `painel-status` 1.2.2 — abrir o painel na tela do dono (24/10/2026)
+
+- Motivo: pedido do dono (24/10/2026): "qd peço status report quero O DASH DO PROJETO" e "isso já funcionava, pq
+  parou?". Republicar por `url` um artifact de outra conversa não abre a página; a sessão respondia só com tabela e
+  link. Sintoma [CONFIRMADO]; mecanismo [INFERIDO].
+- `.agent/skills/painel-status/SKILL.md` passo 5: depois de republicar, abrir o painel (Artifact `action: "open"`);
+  sem página publicada, abrir o `ULTIMO.html`. [CONFIRMADO]
+
 ### Skill `painel-status` 1.2.1 — endereços https viram links (21/10/2026)
 
 - Motivo: pedido do dono (21/10/2026, regra global): o endereço publicado do painel aparece como link, no mesmo local
