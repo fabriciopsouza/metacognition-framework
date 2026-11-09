@@ -5,6 +5,53 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 ## [Não lançado]
 
+### ADR-131, emenda — trabalhadores locais Qwen 3.8 e Llama (31/10/2026)
+
+- Motivo: ordem do dono (31/10/2026): "vamos acertar" (Llama local) e "vamos incluir" (`qwen3.8:27b`). [CONFIRMADO]
+- `tools/model-policy.json`: `local-qwen3` (`qwen3.8:27b`, `num_ctx` 16384) e `local-llama` (`llama3.1:8b`, família
+  adicional); não saem da máquina, aceitam `empresa`, consultivos. Gemini próprio já coberto por `gemini-pro` e
+  `gemini-flash`.
+- Prova: canário da política PASS; chamada real a cada trabalhador novo e ao `gemini-pro`. [CONFIRMADO]
+
+### ADR-131, emenda — Codex revisor formal alternado com o Sonnet (31/10/2026)
+
+- Motivo: decisão do dono (30/10/2026, reiterada em 31/10/2026): "ELE PODE SER REVISOR formal, como sonnet, alternando
+  com este e economizando tokens claude"; Gemini só pré-revisão. [CONFIRMADO]
+- `tools/model-policy.json`: trabalhador `codex` (`revisor_formal`) e regra `revisao_alternada` (ímpar Codex, par
+  Sonnet); degrau 1 da escada de heterogeneidade cita o Codex.
+- `tools/trabalhador_externo.py`: via `codex` (só leitura, pasta vazia, sem config do usuário; resposta vazia é ERRO) e
+  aviso de revisor formal. `tools/squad_gate.py`: `atestacao.registro` vale como `agentId`.
+- Regra global, seção 1 (`.claude/global/CLAUDE-global.md`): 1ª revisão admite o Codex alternado. Skill `qa-critic`:
+  parágrafo da alternância. `.agent/classe-de-dado.json`: `sintetico`.
+- Prova: canários do executor, do gate e da política PASS; chamada real ao Codex OK (4,1 s). [CONFIRMADO]
+
+### ADR-133 — UX de interface: perfis, revisão e gate por medida (30/10/2026)
+
+- Motivo: decisão do dono (30/10/2026, "A" e "a") sobre a pesquisa `2026-10-30_skills-design-ux` (v3): telas de
+  agente saíam com texto longo, desalinhamento, ação sem botão e "cara de IA"; faltava revisão e gate depois de construir.
+- `.agent/skills/ux-design/SKILL.md` (nova, 1.0.0): 5 perfis, plano de tokens revisado antes do código, traços de
+  "cara de IA" (adaptados da Anthropic, Apache-2.0), lente de interface (Vercel, MIT), leis de texto e roteiro do gate.
+- `.agent/skills/qa-critic/SKILL.md` 1.5.0: item de UX no checklist mínimo.
+- `tools/ux_gate.py` e canário `tools/test_ux_gate.py`: caracteres por linha, desalinhamento, rolagem em 360 e
+  1280 px, palavras por tipo e ação sem controle; `capabilities.json` com `ux-gate` (fail-closed, mutação declarada).
+- Prova: canário PASS; mutantes do gate contra o canário 31 de 32 mortos (o vivo é a guarda `__main__`, equivalente).
+  Limites: perfis e limites de título e legenda INFERIDO (substituído pela emenda abaixo); extrator Playwright fora dos
+  canários (sem navegador).
+- Emenda (calibração do dono, 30/10/2026): skill `ux-design` 1.1.0 com o perfil `corporativo-2`, o norte "cor fala,
+  forma fala" (*Storytelling with Data*), polaridade por métrica, cartão de indicador e paleta acessível conferida; gate
+  com botão, opção, aba e cabeçalho até 2 palavras, título até 4 e legenda até 8 em todos os perfis. Telas que passavam
+  com botão de 3 palavras passam a ter achado. Fontes em `pesquisas\2026-10-30_skills-design-ux\calibracao-dono.md`. [CONFIRMADO]
+- Emenda (painel de indicadores, 30/10/2026): skill `ux-design` 1.2.0 com a seção "Painel de indicadores" (slots fixos,
+  tamanho igual, meta abaixo do número, gráfico embaixo pelo significado, duas variantes válidas da visão geral) e gate
+  com irmãos do mesmo tipo de tamanho diferente (> 2 px, INFERIDO, a calibrar): largura no `grid`, altura entre os lado
+  a lado, gráfico com classe a partir de 60 px também entre cartões. Tolerância de 2 px confirmada pelo dono em 31/10/2026. Prova: canário PASS; 23 de 23 mutantes da medida mortos; extrator não
+  exercido em navegador (Playwright ausente). Painéis já aprovados podem passar a ter achado. [CONFIRMADO]
+
+### Padrão de checklist de execução (29/10/2026)
+
+- Motivo: ordem do dono (29/10/2026), sobre o checklist v2 da simulação do MRP: "A maneira que vc fez o check list deve ser como TODOS os check lists, de todos os repos, devem ser feitos daqui em diante. CLAROS, OBJETIVOS, DIRETOS, PRECISOS e explicam so o necessario." A v1 do mesmo dia tinha sido recusada pelo dono ("não está claro e objetivo"). [CONFIRMADO]
+- `_shared/output-format/SKILL.md`, Parte C nova (fonte única): formato xlsx e abas, texto de cada passo (AÇÃO EM MAIÚSCULAS, clique a clique, como saber que deu certo), segurança (guardar os valores de hoje, 1 item de teste, lista vazia não executa) e entrega (uma versão, QA antes de enviar). Ponteiros na regra global, seção 4 (`.claude/global/CLAUDE-global.md`), e no prompt do chat web, seção 7. [CONFIRMADO]
+
 ### ADR-132, bloco B5 — faixas de QA no prompt de chat web (26/10/2026)
 
 - Motivo: pedido do dono (26/10/2026): "se tarefa simples, método framework web adaptado com estas mudanças que fizemos se fizer sentido". O prompt web ainda mandava QA adversarial em toda entrega. [CONFIRMADO]

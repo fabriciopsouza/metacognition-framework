@@ -2471,13 +2471,39 @@
    "trilha",
    "monitor"
   ],
-  "note": "Dono 24-25/10/2026: Claude orquestra e outras IAs trabalham; tarefas baratas em modelo barato; monitor da trilha. Preenche o degrau 1 da heterogeneity_ladder sem o hub manual. Trabalhadores e classes sao DADO em model-policy.json trabalhadores_externos. Sem declaracao .agent/classe-de-dado.json o repo vale 'empresa' e so o modelo local roda. Saida consultiva: nao substitui qa-critic (ADR-108). Monitor: tools/monitor_trabalhadores.py, HTML autonomo sem token.",
+  "note": "Dono 24-25/10/2026: Claude orquestra e outras IAs trabalham; tarefas baratas em modelo barato; monitor da trilha. Preenche o degrau 1 da heterogeneity_ladder sem o hub manual. Trabalhadores e classes sao DADO em model-policy.json trabalhadores_externos. Sem declaracao .agent/classe-de-dado.json o repo vale 'empresa' e so o modelo local roda. Saida consultiva: nao substitui qa-critic (ADR-108), exceto o trabalhador codex (revisor_formal, alternado com o Sonnet; emenda de 31/10/2026, atestacao.registro). Monitor: tools/monitor_trabalhadores.py, HTML autonomo sem token.",
   "mutacao": {
    "arquivo": "tools/trabalhador_externo.py",
    "de": "    if classe not in (t.get(\"dados_aceitos\") or []):",
    "para": "    if False:",
    "canario": "tools/test_trabalhador_externo.py",
    "espera": "sem declaracao, trabalhador que sai da maquina tem de ser RECUSADO antes de chamar"
+  }
+ },
+ {
+  "id": "ux-gate",
+  "title": "UX de interface: skill ux-design (perfis, revisao) e gate por medida (caracteres por linha, alinhamento, rolagem, palavras por elemento, acao sem controle, irmaos do mesmo tipo com tamanho diferente)",
+  "status": "PROVIDES",
+  "ai_owner": "claude",
+  "mechanism": "tools/ux_gate.py",
+  "test": "tools/test_ux_gate.py",
+  "adr": "docs/adr/133-ux-design-perfis-revisao-gate.md",
+  "doc": ".agent/skills/ux-design/SKILL.md",
+  "cross_ai": false,
+  "enforcement": "fail-closed",
+  "tags": [
+   "ux",
+   "interface",
+   "gate",
+   "acessibilidade"
+  ],
+  "note": "Dono 30/10/2026. impeccable detect e axe-core/AccessLint sao ferramentas externas opcionais rodadas pelo roteiro da skill; sem navegador o gate e declarado nao executado.",
+  "mutacao": {
+   "arquivo": "tools/ux_gate.py",
+   "de": "        if tela[\"rolagem\"]:",
+   "para": "        if False:",
+   "canario": "tools/test_ux_gate.py",
+   "espera": "FAIL (b) rolagem horizontal"
   }
  }
  ],
