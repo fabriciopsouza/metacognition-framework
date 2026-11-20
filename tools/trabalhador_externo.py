@@ -114,8 +114,13 @@ def resolver_pedido(repo, caminho):
     [QA r1 Q1 + r2 N1] relativo e' resolvido contra a pasta corrente (o que `open` faria) e so
     entao conferido: abre-se exatamente o caminho conferido, nunca outro."""
     alvo = os.path.realpath(os.path.abspath(caminho))
-    pasta = pasta_pedidos()
-    if os.path.isdir(pasta) and os.path.normcase(os.path.realpath(pasta)) != os.path.normcase(os.path.abspath(pasta)):
+    pasta = os.path.abspath(pasta_pedidos())  # [QA Codex r2] barra final ou '/.' escondiam o link do islink/lstat
+    # [CI 15/11/2026] confere o TIPO do ultimo componente, nao realpath x abspath: link em diretorio
+    # ancestral e' do sistema (macOS /var -> /private/var; TEMP do runner Windows com nome curto
+    # RUNNER~1) e recusava todo pedido; nome curto 8.3 no proprio componente nao e' link (QA Codex).
+    # Qualquer reparse point no Windows (juncao inclusive) e' recusado: fail-closed.
+    # Limite declarado: ancestral redirecionado por quem controla o perfil do usuario nao e' barrado.
+    if os.path.isdir(pasta) and (os.path.islink(pasta) or getattr(os.lstat(pasta), "st_reparse_tag", 0)):
         raise Recusado("RECUSADO: a pasta de pedidos e' link para outro lugar")  # [QA r3 A6]
     if os.path.isfile(alvo) and os.stat(alvo).st_nlink > 1:
         raise Recusado(f"RECUSADO: pedido '{caminho}' tem mais de um nome (hardlink)")  # [QA r3 A6]
@@ -285,14 +290,25 @@ def via_agy(trab, mensagem, esquema_path, timeout):
     if resultado is None:
         raise RuntimeError(f"agy sem evento result (rc {r.returncode}): {(r.stderr or '')[:400]}")
     uso = resultado.get("usage") or {}
+    texto = resultado.get("response") or ""
+    if not isinstance(texto, str):  # contrato fora do esperado: preserva o conteudo em texto, nunca quebra no strip
+        texto = json.dumps(texto, ensure_ascii=False)
+    estruturado = resultado.get("structured_output")
+    negado = resultado.get("denied_actions") or []
+    status, erro_via = resultado.get("status"), resultado.get("error")
+    # resposta vazia nunca e' SUCCESS (mesma regra da via_codex): no modo plano o modelo as vezes
+    # tenta ler arquivo, a acao e' negada e o turno fecha sem texto (visto com gemini-pro em 15/11/2026)
+    if status == "SUCCESS" and not texto.strip() and estruturado is None:
+        nomes = ", ".join(str(n.get("action", n)) if isinstance(n, dict) else str(n) for n in negado) or "nenhuma"
+        status, erro_via = "VAZIO", f"resposta vazia; acoes negadas: {nomes}"
     return {
-        "status_via": resultado.get("status"),
-        "texto": resultado.get("response") or "",
-        "estruturado": resultado.get("structured_output"),
-        "negado": resultado.get("denied_actions") or [],
+        "status_via": status,
+        "texto": texto,
+        "estruturado": estruturado,
+        "negado": negado,
         "tokens_entrada": uso.get("input_tokens"),
         "tokens_saida": uso.get("output_tokens"),
-        "erro_via": resultado.get("error"),
+        "erro_via": erro_via,
     }
 
 
