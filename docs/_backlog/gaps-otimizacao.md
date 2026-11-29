@@ -246,3 +246,25 @@
 - **Regra a incorporar:** antes de cada commit, conferir a branch; escrever sempre em worktree próprio quando houver
   sessões paralelas na mesma máquina.
 - **Gatilho de reativação:** imediato. **Status:** aberto.
+
+### L8. Gestão do trabalho do dia a dia com várias frentes e sessões em paralelo
+- **Descrição:** [O] numa sessão de aplicação (28/11/2026), cerca de 17 frentes estavam abertas e 8 sessões vivas na mesma
+  máquina; quase toda frente terminava na mesma fila, o teste ou a decisão do dono (5 testes e cerca de 8 decisões em
+  espera). O dono relatou não saber para qual frente olhar. [H] o gargalo é a atenção do dono, não a capacidade dos agentes:
+  abrir mais frentes alonga o prazo de cada uma sem aumentar a vazão.
+- **Mecanismo proposto (Kanban com limite de trabalho em andamento):**
+  1. painel único de frentes gerado por script (handoffs, quadro de coordenação, PRs abertos): trilha, coluna, sessão dona,
+     próximo passo e link; o ponteiro de handoff volta a ser só ponteiro;
+  2. colunas Fila · Em construção · Aguarda dono · Publicado · Congelado, com no máximo 3 itens em construção e 4 aguardando o
+     dono; o boot avisa quando o limite passa;
+  3. trilha × sessão: a trilha dura e fica registrada no repositório; a sessão é descartável e encerra no fim do bloco (PR,
+     merge, handoff);
+  4. fechar antes de abrir: item perto do fim tem prioridade sobre trabalho novo; melhoria de item entregue vai para a fila;
+  5. teste do dono por amostragem quando o teste automatizado já repetiu os casos (3 repetições): 5 ou 6 casos de aceite;
+     checklist completo só em mudança de regra em ambiente regulado;
+  6. janela do dono: uma página diária com a fila de testes e decisões de todas as frentes, em ordem, com link, texto exato
+     a colar e onde devolver o resultado;
+  7. o mesmo painel alimenta o status report semanal e a skill `painel-status`.
+- **Origem:** pedido do dono em 28/11/2026, para valer no framework e no orquestrador ("integrar o método ao framework e ao
+  orquestrador, como backlog, para organizar as tarefas do dia a dia"). Par no orquestrador: débito D45.
+- **Gatilho de reativação:** imediato. **Status:** aberto.
