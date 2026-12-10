@@ -245,11 +245,11 @@
       },
       "gemini-pro": {
         "via": "agy",
-        "modelo": "gemini-4-argon-medium",
+        "modelo": "gemini-4-neon-high",
         "familia": "gemini",
         "sai_da_maquina": true,
         "dados_aceitos": ["publico", "sintetico", "empresa"],
-        "uso": "revisao heterogenea de documento e codigo (familia diferente do autor Claude); leitura de material longo"
+        "uso": "revisao heterogenea de documento e codigo (familia diferente do autor Claude); leitura de material longo; modelo trocado em 09/12/2026: gemini-4-argon-medium saiu da lista do agy (erro: is not recognized as a known model), gemini-4-neon-high respondeu SUCCESS no teste do mesmo dia; trocar = editar aqui"
       },
       "gemini-flash": {
         "via": "agy",

@@ -5,6 +5,11 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 ## [Não lançado]
 
+### Gemini de revisão: modelo trocado no model-policy (09/12/2026)
+
+- `tools/model-policy.json`, trabalhador `gemini-pro`: `gemini-4-argon-medium` saiu da lista de modelos do agy (erro da via: "model gemini-4-argon-medium is not recognized as a known model"); trocado por `gemini-4-neon-high`, que respondeu SUCCESS no teste direto do agy no PC VBR em 09/12/2026 (também respondeu `gemini-4-hydrogen-high`). [CONFIRMADO]
+- Mapa de impacto: nenhum canário, gate ou documento cita o modelo antigo (busca por "argon" no repositório: só o model-policy); canários 105 PASS, 1 SKIP, 0 FAIL. `gemini-flash` (`gemini-3.8-flash-low`) não foi testado: pendência.
+
 ### Regra global 13 — código padronizado em comunicados (28/11/2026)
 
 - `.claude/global/CLAUDE-global.md`: regra 13, ordem do dono de 28/11/2026. E-mail, Teams ou chamado redigido para envio leva
