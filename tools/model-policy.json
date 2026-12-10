@@ -245,7 +245,7 @@
       },
       "gemini-pro": {
         "via": "agy",
-        "modelo": "gemini-4-argon-medium",
+        "modelo": "gemini-4-neon-high",
         "familia": "gemini",
         "sai_da_maquina": true,
         "dados_aceitos": ["publico", "sintetico", "empresa"],
