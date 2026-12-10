@@ -7,7 +7,7 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 ### Gemini de revisão: modelo trocado no model-policy (09/12/2026)
 
-- `tools/model-policy.json`, trabalhador `gemini-pro`: `gemini-4-argon-medium` não foi reconhecido pelo agy no teste de 09/12/2026 no PC VBR (erro da via, literal: "model gemini-4-argon-medium is not recognized as a known model or custom model in settings"; trilha: `~/.claude/estado/trabalhadores/registro.jsonl`, etapa "teste gemini pessoal 2"); trocado por `gemini-4-neon-high`, que respondeu `"status":"SUCCESS"` no teste direto do agy no mesmo dia (`gemini-4-hydrogen-high` também). [CONFIRMADO no teste relatado]
+- `tools/model-policy.json`, trabalhador `gemini-pro`: `gemini-4-argon-medium` não foi reconhecido pelo agy no teste de 09/12/2026 no PC VBR (erro da via, literal: "model gemini-4-argon-medium is not recognized as a known model or custom model in settings"; trilha: `~/.claude/estado/trabalhadores/registro.jsonl`, etapa "teste gemini pessoal 2"); trocado por `gemini-4-neon-high`, que respondeu pelo próprio trabalhador no mesmo dia: status OK, registro `20261209-222126-bae365` (etapa "teste gemini-pro neon-high"), resposta "Modelo: Gemini 4 Neon". [CONFIRMADO]
 - Mapa de impacto: antes da mudança, a busca por "argon" no repositório achou só `tools/model-policy.json`; os consumidores usam o nome do trabalhador (`gemini-pro`), não o id do modelo: `tools/test_trabalhador_externo.py` e, no orquestrador-multi-ia, `config/roteamento.toml`. `python tools/run_canaries.py`: 105 PASS, 1 SKIP, 0 FAIL. Só a chave `modelo` do `gemini-pro` mudou. `gemini-flash` (`gemini-3.8-flash-low`) não foi testado: pendência.
 
 ### Regra global 13 — código padronizado em comunicados (28/11/2026)
