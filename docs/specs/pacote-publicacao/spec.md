@@ -29,7 +29,10 @@ rodada. D-15, pela mesma ordem: gramática de SQL fechada e conservadora (o que 
 aspas triplas reconhecidas, crase com escape recusada, pipe recusado, fonte entre parênteses só com SELECT ou WITH, apelido
 por ramo de consulta composta, caminho de coluna só com duas partes); identidades óbvias (IF ou CASE de resultados iguais,
 UNNEST de array constante) não contam como transformação; identidade construída de propósito por quem escreve o manifesto é
-limite HUMANO, coberto pela prova da regra (verificação que bloqueia, com sabotagem executada). r6 Sonnet.
+limite HUMANO, coberto pela prova da regra (verificação que bloqueia, com sabotagem executada). r6 Sonnet REPROVADO (1 alto:
+comentário de linha terminado em \r; 1 médio: FROM sem SELECT depois de WITH), recomendação "corrigir sem redesenho":
+corrigidos com teste; CASE sem ELSE passa a contar o NULL implícito; limites declarados: array dentro de STRUCT se lê com
+UNNEST (caminho de três partes é leitura), nome de função conta como coluna em UNNEST. r7 Codex.
 
 ## 1. Objetivo
 

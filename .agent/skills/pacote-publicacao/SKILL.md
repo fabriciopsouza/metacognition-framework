@@ -71,6 +71,10 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
 4. Pendência que só o publicador resolve (prova de tipo físico na conta dele) sai PENDENTE_PUBLICADOR e vai no e-mail como
    pergunta de fato.
 5. Nenhum nome de empresa, pessoa ou tabela nesta skill nem no kit: tudo vem do perfil e do manifesto.
+6. Gramática de SQL fechada: o kit reprova o que não garante entender (sintaxe de pipe, crase com barra invertida, fonte
+   entre parênteses sem SELECT, FROM sem SELECT, instrução extra). Array dentro de STRUCT se lê com `UNNEST(...)`, não por
+   caminho de três partes. Identidade montada de propósito (função que devolve a própria coluna) é limite HUMANO, coberto
+   pela prova da regra com sabotagem executada.
 
 ## Saída ao dono
 

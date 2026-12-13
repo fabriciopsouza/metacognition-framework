@@ -76,7 +76,7 @@ _TEXTO = (r"[rRbB]{0,2}(?:" + _ASPA3 + r"(?:[^\\]|\\.)*?" + _ASPA3 + "|" + _ASPA
           r"|'(?:[^'\\\n]|\\.)*'" + r'|"(?:[^"\\\n]|\\.)*")')
 TOKEN = re.compile(
     r"(?P<esp>\s+)"
-    r"|(?P<com>--[^\n]*|\#[^\n]*|/\*.*?\*/)"
+    r"|(?P<com>--[^\r\n]*|\#[^\r\n]*|/\*.*?\*/)"  # comentário de linha termina em \r ou \n, como no BigQuery
     r"|(?P<str>" + _TEXTO + ")"
     r"|(?P<crase>`[^`\n]*`)"
     r"|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
@@ -205,6 +205,8 @@ def leituras(sql):
             inicio = i == 0 or toks[i - 1] in (("op", ";"), ("op", "(")) or antes == "AS"
             if (topo["select"] or inicio) and antes not in ("DISTINCT", "DELETE"):
                 topo["from"], esperando = True, True
+            elif not topo["select"] and not antes:
+                ruins.append("FROM sem SELECT no escopo (consulta não suportada pelo kit)")
         elif tipo == "id" and V in FIM_DE_FROM:
             topo["from"] = False
         elif topo["from"] and ((tipo == "id" and V == "JOIN") or (tipo, v) == ("op", ",")):
@@ -246,8 +248,10 @@ def _argumentos(toks, i):
     args, atual, nivel, j = [], [], 0, i + 1
     while j < len(toks):
         tk = toks[j]
-        if tk == ("op", "("):
+        if tk in (("op", "("), ("op", "[")):
             nivel += 1
+        elif tk == ("op", "]"):
+            nivel -= 1
         elif tk == ("op", ")"):
             if nivel == 0:
                 args.append(atual)
@@ -312,6 +316,8 @@ def transforma(sql):
                     atual.append(x)
             if coletando:
                 resultados.append(atual)
+            if not any(x[0] == "id" and x[1].upper() == "ELSE" for x in corpo):
+                resultados.append([("id", "NULL")])  # sem ELSE, o resultado padrão é NULL
             if len({tuple(r) for r in resultados}) <= 1:
                 continue
             if corpo[:primeiro_when] and not _constante(corpo[:primeiro_when]):

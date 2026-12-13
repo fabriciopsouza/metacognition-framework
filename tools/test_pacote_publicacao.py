@@ -881,6 +881,20 @@ for nome, sql in (("Q1-35 crase com escape", "SELECT\n  {colunas}\n" + ORIG + " 
 r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\nFROM ((SELECT 1) AS z JOIN outro.ds.tab AS q ON TRUE)"))
 confere("P03" in falhas(r), "Q1-36 parênteses aninhados em posição de fonte reprovam", falhas(r))
 
+# rodada 6 do momento 3
+for nome, sql in (("Q6-01 ';' depois de \\r em comentário", "SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja <> 'x' -- c\r; DROP TABLE `outro-proj.ds.y`\n"),):
+    confere(rc_de(lambda: ensaio(mut_m=regra(sql))) == 2, f"{nome}: gerar recusa (rc 2)")
+for nome, kw, esperado in (
+        ("Q6-01 leitura depois de \\r em comentário", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja <> 'x' -- c\r AND e.loja IN (SELECT loja FROM `outro-proj.ds.tab`)\n")}, ["P03"]),
+        ("Q6-02 FROM sem SELECT depois de WITH", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (WITH a AS (SELECT 1) FROM `outro-proj.ds.tab`)")}, ["P03"]),
+        ("Q6-03 CASE sem ELSE transforma", {"mut_m": identidade("CASE WHEN e.loja = 'x' THEN e.loja END")}, [])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)
