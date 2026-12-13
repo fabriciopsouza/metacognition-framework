@@ -915,6 +915,31 @@ for nome, cond in (("BETWEEN", "e.loja BETWEEN (FROM `outro-proj.ds.tab`) AND 'z
 r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\n" + ORIG + " WHERE TRIM(BOTH 'x' FROM e.loja) <> ''"))
 confere(falhas(r) == [], "Q8-01 TRIM(BOTH ... FROM coluna) segue válido", falhas(r))
 
+# rodada 9 do momento 3
+for nome, kw, esperado in (
+        ("Q9-01 tabela alheia no próprio dataset de destino", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM `exemplo-proj-prd.rf_vendas.tabela_alheia`)")}, ["P03"]),
+        ("Q9-02 campo chamado delete antes de FROM", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT x.delete FROM `outro-proj.ds.tab` x)")}, ["P03"]),
+        ("Q9-03 projeção direta com campo chamado over é réplica", {"mut_m": identidade("e.over")}, ["P01"])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+# Q9-04: hard link da ET para arquivo de fora não leva a escrita para fora
+_, OUT_H2 = ensaio()
+et_cam = os.path.join(OUT_H2, "ET.md")
+fora_et = os.path.join(TMP, "fora-et.md")
+shutil.copy(et_cam, fora_et)
+antes_fora = ler(fora_et)
+os.remove(et_cam)
+try:
+    os.link(fora_et, et_cam)
+    kit.verificar(OUT_H2, PERFIL, gravar_et=True)
+    confere(ler(fora_et) == antes_fora, "Q9-04 gravar a ET por hard link não altera o arquivo de fora")
+except OSError:
+    print("SKIP Q9-04 hard link indisponível neste sistema de arquivos")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

@@ -46,6 +46,21 @@ def ler_json(caminho, oque):
     return dado
 
 
+def gravar_atomico(cam, texto):
+    """Grava num temporário da mesma pasta e troca a entrada com os.replace: um hard link para arquivo de fora não é
+    alterado (a entrada passa a apontar para o arquivo novo)."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(cam) or ".", prefix=".pacote-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(texto)
+        os.replace(tmp, cam)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
+
+
 def rel_seguro(rel):
     """Caminho relativo ao pacote: sem absoluto, sem unidade (em nenhum componente), sem `..`."""
     if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")) or ":" in rel \
@@ -98,6 +113,8 @@ def lexico(sql):
             raise ErroLexico("sintaxe de pipe (|>) não suportada pelo kit")
         if tipo == "crase" and "\\" in v:
             raise ErroLexico("identificador entre crases com barra invertida não suportado pelo kit")
+        if tipo == "id" and out and out[-1] == ("op", "."):
+            tipo = "campo"  # x.delete, e.over: parte de caminho, nunca palavra-chave
         out.append((tipo, v))
     return out
 
@@ -120,14 +137,14 @@ FUNCOES_COM_FROM = {"EXTRACT", "TRIM", "SUBSTRING", "SUBSTR", "OVERLAY", "POSITI
 def nome_qualificado(toks, i):
     """Lê um nome de tabela (partes com crase ou sem, ligadas por ponto; hífen dentro do nome do projeto)."""
     nome, j = "", i
-    while j < len(toks) and toks[j][0] in ("crase", "id", "num"):
+    while j < len(toks) and toks[j][0] in ("crase", "id", "num", "campo"):
         nome += toks[j][1].strip("`")
         j += 1
         if j + 1 < len(toks) and toks[j] == ("op", "-") and toks[j + 1][0] in ("id", "num"):
             nome += "-"
             j += 1
             continue
-        if j + 1 < len(toks) and toks[j] == ("op", ".") and toks[j + 1][0] in ("crase", "id", "num"):
+        if j + 1 < len(toks) and toks[j] == ("op", ".") and toks[j + 1][0] in ("crase", "id", "num", "campo"):
             nome += "."
             j += 1
             continue
@@ -279,7 +296,7 @@ def _argumentos(toks, i):
 
 
 def _tem_coluna(trecho):
-    return any(tp in ("id", "crase") and (tp == "crase" or v.upper() not in CONST_ID) for tp, v in trecho)
+    return any(tp in ("id", "crase", "campo") and (tp != "id" or v.upper() not in CONST_ID) for tp, v in trecho)
 
 
 def transforma(sql):
@@ -1006,8 +1023,7 @@ def gerar(manifesto, saida, perfil):
         cam = os.path.join(saida, *rel_seguro(rel).split("/"))
         os.makedirs(os.path.dirname(cam), exist_ok=True)
         cam = dentro(saida, rel)
-        with open(cam, "w", encoding="utf-8", newline="") as fh:
-            fh.write(txt)
+        gravar_atomico(cam, txt)
     with open(os.path.join(saida, "manifesto.json"), "w", encoding="utf-8", newline="") as fh:
         json.dump(m, fh, ensure_ascii=False, indent=1)
         fh.write("\n")
@@ -1525,6 +1541,7 @@ def v_origem_tabela_fisica(p, r):
     destino = f"{c.proj}.{c.ds}"
     origens = {f"{c.src}.{o['tabela']}" for o in p.m["origens"]}
     lidas = set()
+    gerados_destino = {f"{destino}.{x}" for x in (c.view if "A" in c.formas else None, c.tab if "B" in c.formas else None, c.cnf) if x}
     proprios = {f"{destino}.INFORMATION_SCHEMA", f"{c.src}.INFORMATION_SCHEMA", f"{destino}.__TABLES__",
                 f"{c.proj}.region-{c.regiao}.INFORMATION_SCHEMA"}
     for rel, txt in p.sqls("prd").items():
@@ -1543,7 +1560,7 @@ def v_origem_tabela_fisica(p, r):
             return "FALHA", f"fonte não reconhecida em {rel}: {ruins[0]}"
         for x in refs:
             base = ".".join(x.split(".")[:3])
-            if x.split(".")[:2] == destino.split(".") or any(x == q or x.startswith(q + ".") for q in proprios) \
+            if x in gerados_destino or any(x == q or x.startswith(q + ".") for q in proprios) \
                     or base in proprios or x.split(".")[:2] == [c.proj, f"region-{c.regiao}"]:
                 continue
             lidas.add(x)
@@ -2285,8 +2302,7 @@ def verificar(pacote, perfil, gravar_et=False):
         i0, i1 = t.find(CONF_INI), t.find(CONF_FIM)
         if i0 < 0 or i1 < 0:
             raise ErroUso("ET sem o bloco de conformidade")
-        with open(p.caminho(et), "w", encoding="utf-8", newline="") as fh:  # caminho() confere a contenção
-            fh.write(t[:i0 + len(CONF_INI)] + "\n" + conf + t[i1:])
+        gravar_atomico(p.caminho(et), t[:i0 + len(CONF_INI)] + "\n" + conf + t[i1:])  # caminho() confere a contenção
     res = {r["id"]: x for r in perfil["regras"] for x in outras if x["id"] == r["id"]}
     for r in tem_molde:
         res[r["id"]] = avaliar_regra(p, r, conf)
@@ -2322,9 +2338,7 @@ def iniciar(projeto, objeto, biblioteca, publicador):
         m = {"versao_manifesto": 1, "formas": [], "pacote": {}, "produto": {}}
     m["perfil"] = {"caminho": os.path.abspath(caminho), "versao": perfil["versao"], "publicador": publicador,
                    "sha256": hash_perfil(perfil)}
-    with open(man, "w", encoding="utf-8", newline="") as fh:
-        json.dump(m, fh, ensure_ascii=False, indent=1)
-        fh.write("\n")
+    gravar_atomico(man, json.dumps(m, ensure_ascii=False, indent=1) + "\n")
     return {"manifesto": man, "perfil": m["perfil"], "fases": FASES_SKILL}
 
 
