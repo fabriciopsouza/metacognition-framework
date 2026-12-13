@@ -75,9 +75,12 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
    entre parênteses sem SELECT, FROM sem SELECT, instrução extra). Array de coluna (inclusive dentro de STRUCT) se lê só com `UNNEST(...)`: todo nome
    com ponto em posição de fonte é tabela; projeto com segmento de dígito seguido de letra vai entre crases. CTE recursiva não é suportada. CTE declarada na regra
    e não usada como fonte pela consulta principal (direto ou por outra CTE usada) reprova. Na regra, a transformação
-   conta só se o efeito chega ao resultado: de linha (filtro, agrupamento, junção, união) na consulta principal ou em
-   CTE e tabela derivada lidas no FROM dela; de valor (janela, CASE, IF) só na lista SELECT final. Janela calculada em
-   CTE e lida só como coluna reprova: calcule-a na lista SELECT final.
+   conta só se o efeito chega ao resultado: de linha (filtro, agrupamento, agregação fora de janela, junção, união,
+   SELECT DISTINCT, UNNEST de coluna) na consulta principal ou em CTE e tabela derivada lidas no FROM dela; de valor
+   (janela, CASE, IF) só na lista SELECT final. Subconsulta de expressão (escalar, EXISTS, IN) não conta sozinha.
+   Reprovam do lado seguro: janela calculada em CTE e lida só como coluna (calcule-a na lista SELECT final),
+   subconsulta escalar de busca na lista SELECT (escreva-a como JOIN) e consulta principal inteira entre parênteses
+   (tire os parênteses). Junção com CTE de uma linha cuja coluna é descartada fica com o humano.
    Identidade montada de propósito (função que devolve a própria coluna) é limite HUMANO, coberto
    pela prova da regra com sabotagem executada.
 
