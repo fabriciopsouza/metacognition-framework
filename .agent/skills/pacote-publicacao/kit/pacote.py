@@ -45,6 +45,37 @@ def ler_json(caminho, oque):
     return dado
 
 
+def rel_seguro(rel):
+    """Caminho relativo ao pacote: sem absoluto, sem unidade, sem `..` (nada lido ou escrito fora da pasta do pacote)."""
+    if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", rel) \
+            or any(p in ("", ".", "..") for p in re.split(r"[\\/]", rel)):
+        raise ErroUso(f"caminho fora do pacote ou inválido: {rel!r}")
+    return rel
+
+
+IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}$")
+PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$")
+
+
+def validar_identificadores(m):
+    """Nomes que entram crus no SQL: validados antes (o texto livre entra por lit())."""
+    o, c = m["objeto"], m["conferencia"]
+    nomes = [m["dataset"]["nome"], o["prefixo"], o["chave"], c["tabela"], c["prefixo"]] + [k["nome"] for k in m["colunas"]] \
+        + list(m.get("colunas_grao", [])) + list(o.get("cluster") or []) + [x["tabela"] for x in m["origens"]] \
+        + [x for x in (o.get("view"), o.get("tabela")) if x]
+    ruins = [x for x in nomes if not IDENT_SQL.match(str(x))]
+    for amb, a in m["ambientes"].items():
+        partes = str(a["origem"]).split(".")
+        if not PROJETO.match(str(a["projeto"])) or len(partes) != 2 or not PROJETO.match(partes[0]) or not IDENT_SQL.match(partes[1]):
+            ruins.append(f"{amb}: projeto ou origem")
+    if not re.fullmatch(r"\[[a-z0-9_]{1,40}\]", str(m["pacote"]["marca"])):
+        ruins.append("marca (formato [minusculas_e_digitos])")
+    if not re.fullmatch(r"[A-Z0-9]{2,8}-(SR|PED|DEC|INF|FB)-\d{8}-\d{2}", str(m["pacote"]["codigo"])):
+        ruins.append("código do pacote")
+    if ruins:
+        raise ErroUso("identificador inválido no manifesto: " + ", ".join(map(str, ruins[:5])))
+
+
 def resolver_perfil(biblioteca, publicador):
     """Acha o perfil do publicador na biblioteca da empresa já resolvida (regra de isolamento: uma biblioteca por empresa)."""
     if not biblioteca or not os.path.isdir(biblioteca):
@@ -619,11 +650,14 @@ def gerar(manifesto, saida, perfil):
     if os.path.isdir(saida) and os.listdir(saida):
         raise ErroUso(f"saída não vazia: {saida} (o kit não sobrescreve)")
     try:
+        validar_identificadores(m)
+        for rel in m.get("documentos", {}):
+            rel_seguro(rel)
         arqs = arquivos_do_pacote(m, perfil)
     except KeyError as e:
         raise ErroUso(f"manifesto ou perfil sem o campo {e}")
     for rel, txt in arqs.items():
-        cam = os.path.join(saida, *rel.split("/"))
+        cam = os.path.join(saida, *rel_seguro(rel).split("/"))
         os.makedirs(os.path.dirname(cam), exist_ok=True)
         with open(cam, "w", encoding="utf-8", newline="") as fh:
             fh.write(txt)
@@ -890,7 +924,7 @@ class Pacote:
         self.historicas = set()
 
     def caminho(self, rel):
-        return os.path.join(self.raiz, *rel.split("/"))
+        return os.path.join(self.raiz, *rel_seguro(rel).replace("\\", "/").split("/"))
 
     def existe(self, rel):
         return os.path.isfile(self.caminho(rel))
@@ -933,6 +967,11 @@ def ler_prova(p, prova, leitores):
     """Lê uma evidência do pacote. Devolve (valor, erro). Marca p.historicas quando a prova é histórica (sem hash)."""
     if not isinstance(prova, dict) or not prova.get("arquivo") or not prova.get("chave") or not prova.get("leitor"):
         return None, "prova sem arquivo, chave ou leitor"
+    try:
+        rel_seguro(prova["arquivo"])
+        rel_seguro(prova.get("script") or "x")
+    except ErroUso as e:
+        return None, str(e)
     if prova["leitor"] not in leitores:
         return None, f"leitor {prova['leitor']!r} fora da matriz da obrigação ({', '.join(sorted(leitores))})"
     if not prova.get("script") or not p.existe(prova["script"]):
@@ -1043,7 +1082,8 @@ def v_sem_replica(p, r):
         return ("PASSA", "exceção decidida pelo solicitante") if ok else ("FALHA", "exceção sem motivo, decisão, data ou registro na ET")
     if not str(pr.get("regra", "")).strip():
         return "FALHA", "produto sem regra"
-    sql = p.m["regra_sql"]
+    sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", p.m["regra_sql"], flags=re.S)
+    sql = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", sql)
     for n in NEUTRO:
         sql = n.sub(" ", sql)
     if not TRANSFORMA.search(sql):
@@ -1082,12 +1122,18 @@ def v_origem_tabela_fisica(p, r):
     destino = f"{c.proj}.{c.ds}"
     origens = {f"{c.src}.{o['tabela']}" for o in p.m["origens"]}
     lidas = set()
+    proprios = {f"{destino}.INFORMATION_SCHEMA", f"{c.src}.INFORMATION_SCHEMA", f"{destino}.__TABLES__",
+                f"{c.proj}.region-{c.regiao}.INFORMATION_SCHEMA"}
     for rel, txt in p.sqls("prd").items():
+        if re.search(r"\bEXTERNAL_QUERY\b|\bEXTERNAL_OBJECT_TRANSFORM\b|\bLOAD\s+DATA\b", txt, re.I):
+            return "FALHA", f"leitura externa não suportada em {rel}"
         refs, ruins = referencias_leitura(txt)
         if ruins:
             return "FALHA", f"referência não reconhecida em {rel}: {ruins[0]}"
         for x in refs:
-            if x.startswith(destino) or "INFORMATION_SCHEMA" in x or "__TABLES__" in x or x.startswith(f"{c.proj}.region-"):
+            base = ".".join(x.split(".")[:3])
+            if x.split(".")[:2] == destino.split(".") or any(x == q or x.startswith(q + ".") for q in proprios) \
+                    or base in proprios:
                 continue
             lidas.add(x)
     fora = sorted(lidas - origens)
@@ -1313,7 +1359,7 @@ def v_email_codigo(p, r):
     assunto = [l for l in linhas if l.startswith(e["marcador_assunto"])]
     if len(assunto) != 1:
         return "FALHA", "linha de assunto ausente ou repetida"
-    m = CODIGO.search(assunto[0])
+    m = CODIGO.match(re.sub(r"^\s*(Re:\s*)?", "", assunto[0][len(e["marcador_assunto"]):].strip(), flags=re.I))
     cod = p.m["pacote"]["codigo"]
     if not m or m.group(0) != f"[{cod}]" or m.group(1) != p.m["pacote"]["codigo_projeto"]:
         return "FALHA", "assunto sem o código do pacote ou com outro projeto"

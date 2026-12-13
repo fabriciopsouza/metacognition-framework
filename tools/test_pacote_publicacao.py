@@ -359,6 +359,32 @@ for nome, kw, esperado in (("P16 par ramo 2 x forma A sem prova", {"mut_m": sem_
     r, _ = ensaio(**kw)
     confere(falhas(r) == esperado, f"regra: {nome} -> {esperado}", falhas(r))
 
+# pré-revisão do momento 2: contenção de caminho, identificadores, leitura externa, réplica disfarçada, assunto
+def doc_fora(m):
+    m["documentos"]["../fora.md"] = m["documentos"].pop("AVISO.md")
+
+
+def prova_fora(m):
+    next(p for p in m["provas"]["carga"] if p["caso"] == "carga_chave_repetida")["arquivo"] = "../evidencias/execucao.json"
+
+
+for nome, kw in (("documento com caminho fora do pacote", {"mut_m": doc_fora}),
+                 ("dataset com aspas no nome", {"mut_m": lambda m: m["dataset"].update(nome="rf_x' OR '1")}),
+                 ("marca com aspas", {"mut_m": lambda m: m["pacote"].update(marca="[x']")})):
+    try:
+        ensaio(**kw)
+        confere(False, f"gerar recusa {nome} (rc 2)", "aceitou")
+    except kit.ErroUso:
+        confere(True, f"gerar recusa {nome} (rc 2)")
+for nome, kw, esperado in (("P14 prova com arquivo fora do pacote", {"mut_m": prova_fora}, ["P14"]),
+                           ("P03 leitura externa por EXTERNAL_QUERY", {"mut_m": lambda m: next(v for v in m["conferencia"]["verificacoes"] if v["codigo"] == "V10")
+                                                                       .update(obtido="(SELECT COUNT(*) FROM EXTERNAL_QUERY('conexao', 'SELECT 1'))")}, ["P03"]),
+                           ("P01 réplica com a palavra de transformação só em comentário",
+                            {"mut_m": lambda m: m.update(regra_sql="SELECT\n  {colunas}\n-- GROUP BY e JOIN so no comentario\nFROM `{origem}.pedido` AS e")}, ["P01"]),
+                           ("P20 assunto com texto antes do código", {"mut_m": doc_texto("pedido/EMAIL.md", "**Assunto:** [", "**Assunto:** Pedido [")}, ["P20"])):
+    r, _ = ensaio(**kw)
+    confere(falhas(r) == esperado, f"regra: {nome} -> {esperado}", falhas(r))
+
 # rc do comando: PASSA_HISTORICO bloqueia (rc 1) mesmo sem FALHA
 _, OUT_H = ensaio(mut_m=lambda m: m["pacote"].update(historico_de="abc1234"), mut_m_depois=historica)
 q = subprocess.run([sys.executable, "-X", "utf8", KIT, "verificar", OUT_H, "--perfil", os.path.join(BIB, "governanca", "perfil-publicador-exemplo.json")],
@@ -394,7 +420,10 @@ def repo_git(arquivos):
     raiz = tempfile.mkdtemp(dir=TMP, prefix="git-")
     for rel, txt in arquivos.items():
         gravar(os.path.join(raiz, rel), txt)
-    run = lambda *a: subprocess.run(["git", "-C", raiz] + list(a), capture_output=True, check=True)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    run = lambda *a: subprocess.run(["git", "-C", raiz, "-c", "core.hooksPath=", "-c", "commit.gpgsign=false"] + list(a),
+                                    capture_output=True, check=True, env=env)
     run("init", "-q")
     run("-c", "user.email=t@t", "-c", "user.name=t", "add", "--", *arquivos)
     run("-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.autocrlf=false", "commit", "-q", "-m", "base")
