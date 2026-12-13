@@ -71,15 +71,17 @@ class ErroLexico(Exception):
     pass
 
 
-TOKEN = re.compile(r"""
- (?P<esp>\s+)
-|(?P<com>--[^\n]*|\#[^\n]*|/\*.*?\*/)
-|(?P<str>[rRbB]{0,2}(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"))
-|(?P<crase>`[^`\n]*`)
-|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)
-|(?P<id>[A-Za-z_]\w*)
-|(?P<op><>|!=|<=|>=|\|\||.)
-""", re.S | re.X)
+_ASPA3, _ASPA3D = "\x27" * 3, "\x22" * 3
+_TEXTO = (r"[rRbB]{0,2}(?:" + _ASPA3 + r"(?:[^\\]|\\.)*?" + _ASPA3 + "|" + _ASPA3D + r"(?:[^\\]|\\.)*?" + _ASPA3D +
+          r"|'(?:[^'\\\n]|\\.)*'" + r'|"(?:[^"\\\n]|\\.)*")')
+TOKEN = re.compile(
+    r"(?P<esp>\s+)"
+    r"|(?P<com>--[^\n]*|\#[^\n]*|/\*.*?\*/)"
+    r"|(?P<str>" + _TEXTO + ")"
+    r"|(?P<crase>`[^`\n]*`)"
+    r"|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
+    r"|(?P<id>[A-Za-z_]\w*)"
+    r"|(?P<op>\|>|<>|!=|<=|>=|\|\||.)", re.S)
 
 
 def lexico(sql):
@@ -92,6 +94,8 @@ def lexico(sql):
             continue
         if tipo == "op" and (v in ("'", '"', "`") or (v == "/" and str(sql)[m.end():m.end() + 1] == "*")):
             raise ErroLexico("texto, crase ou comentário sem fechamento")
+        if tipo == "op" and v == "|>":
+            raise ErroLexico("sintaxe de pipe (|>) não suportada pelo kit")
         out.append((tipo, v))
     return out
 
@@ -127,6 +131,7 @@ def nome_qualificado(toks, i):
 
 
 def ler_apelido(toks, j, apelidos):
+    """Lê o apelido opcional depois de uma fonte e o guarda no escopo dado."""
     if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() == "AS":
         j += 1
     if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() not in NAO_APELIDO:
@@ -143,42 +148,50 @@ def leituras(sql):
     conhecidos = set()
     for k in range(len(toks) - 2):
         a, b, c = toks[k], toks[k + 1], toks[k + 2]
-        if a[0] == "id" and b[0] == "id" and b[1].upper() == "AS" and c == ("op", "("):
-            conhecidos.add(a[1].lower())
+        antes = toks[k - 1][1].upper() if k and toks[k - 1][0] == "id" else ""
+        if a[0] in ("id", "crase") and b[0] == "id" and b[1].upper() == "AS" and c == ("op", "(") and antes != "WINDOW":
+            conhecidos.add(a[1].strip("`").lower())
         if a[0] == "id" and a[1].upper() in ("TEMP", "TEMPORARY") and b[0] == "id" and b[1].upper() == "TABLE" and c[0] == "id":
             conhecidos.add(c[1].lower())
-    refs, ruins, apelidos = set(), [], set()
-    pilha = [{"select": False, "from": False}]
-    esperando, i = False, 0
+    refs, ruins = set(), []
+    pilha = [{"select": False, "from": False, "apelidos": set()}]
+    esperando, i, apos_unnest = False, 0, False
     while i < len(toks):
         tipo, v = toks[i]
         V = v.upper() if tipo == "id" else v
         topo = pilha[-1]
         if (tipo, v) == ("op", ";"):
-            pilha, esperando = [{"select": False, "from": False}], False
+            pilha, esperando = [{"select": False, "from": False, "apelidos": set()}], False
         elif (tipo, v) == ("op", "("):
-            pilha.append({"select": False, "from": False, "fonte": esperando})
-            esperando = False
+            if esperando and not apos_unnest:
+                prox = toks[i + 1] if i + 1 < len(toks) else ("", "")
+                if not (prox == ("op", "(") or (prox[0] == "id" and prox[1].upper() in ("SELECT", "WITH", "FROM"))):
+                    ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
+            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set()})
+            esperando, apos_unnest = False, False
         elif (tipo, v) == ("op", ")"):
             fr = pilha.pop() if len(pilha) > 1 else pilha[0]
             if fr.get("fonte"):
-                i = ler_apelido(toks, i + 1, apelidos)
+                i = ler_apelido(toks, i + 1, pilha[-1]["apelidos"])
                 continue
         elif esperando:
             esperando = False
             if tipo == "id" and V == "UNNEST":
-                esperando = True
+                esperando, apos_unnest = True, True
             elif tipo in ("crase", "id"):
                 nome, j = nome_qualificado(toks, i)
                 if j < len(toks) and toks[j] == ("op", "("):
                     ruins.append(f"função de tabela {nome}")
                     i = j
                     continue
-                if "." in nome:
+                vistos = set().union(*(f["apelidos"] for f in pilha))
+                if "." in nome and nome.split(".")[0].lower() in vistos:
+                    pass  # caminho de coluna de uma fonte já declarada no escopo (ex.: p.itens), não tabela
+                elif "." in nome:
                     refs.add(nome)
                 elif nome.lower() not in conhecidos:
                     ruins.append(nome)
-                i = ler_apelido(toks, j, apelidos)
+                i = ler_apelido(toks, j, topo["apelidos"])
                 continue
             else:
                 ruins.append(f"fonte não reconhecida: {v}")
@@ -186,7 +199,8 @@ def leituras(sql):
             topo["select"], topo["from"] = True, False
         elif tipo == "id" and V == "FROM":
             antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
-            if topo["select"] and antes not in ("DISTINCT", "DELETE"):
+            inicio = i == 0 or toks[i - 1] in (("op", ";"), ("op", "(")) or antes == "AS"
+            if (topo["select"] or inicio) and antes not in ("DISTINCT", "DELETE"):
                 topo["from"], esperando = True, True
         elif tipo == "id" and V in FIM_DE_FROM:
             topo["from"] = False
@@ -197,7 +211,9 @@ def leituras(sql):
 
 
 CONST_ID = {"TRUE", "FALSE", "NULL", "AND", "OR", "NOT", "IS", "IN", "BETWEEN", "LIKE"}
-AGREGA = {"SUM", "COUNT", "AVG", "MIN", "MAX", "LOGICAL_OR", "LOGICAL_AND", "ARRAY_AGG", "STRING_AGG", "COUNTIF", "ANY_VALUE"}
+AGREGA = {"SUM", "COUNT", "AVG", "MIN", "MAX", "LOGICAL_OR", "LOGICAL_AND", "ARRAY_AGG", "STRING_AGG", "COUNTIF", "ANY_VALUE",
+          "STDDEV", "STDDEV_POP", "STDDEV_SAMP", "VARIANCE", "VAR_POP", "VAR_SAMP", "APPROX_COUNT_DISTINCT", "MAX_BY", "MIN_BY",
+          "BIT_AND", "BIT_OR", "BIT_XOR", "CORR", "COVAR_POP", "COVAR_SAMP"}
 
 
 def _fim_da_clausula(toks, i, paradas):
@@ -235,6 +251,12 @@ def transforma(sql):
             return True
         if V in AGREGA and prox == ("op", "("):
             return True
+        if V == "UNNEST" and prox == ("op", "("):
+            return True
+        if V == "IF" and prox == ("op", "("):
+            fim = _fim_da_clausula(toks, i + 2, set())
+            if not _constante(toks[i + 2:fim]):
+                return True
         if V in ("WHERE", "QUALIFY", "HAVING"):
             fim = _fim_da_clausula(toks, i + 1, FIM_DE_FROM | {"SELECT"})
             if not _constante(toks[i + 1:fim]):
@@ -242,6 +264,9 @@ def transforma(sql):
         if V == "CASE":
             fim = _fim_da_clausula(toks, i + 1, {"END"})
             corpo, k, conds = toks[i + 1:fim], 0, []
+            primeiro_when = next((m for m, x in enumerate(corpo) if x[0] == "id" and x[1].upper() == "WHEN"), len(corpo))
+            if corpo[:primeiro_when] and not _constante(corpo[:primeiro_when]):
+                return True  # CASE coluna WHEN ...: recodifica a coluna
             while k < len(corpo):
                 if corpo[k][0] == "id" and corpo[k][1].upper() == "WHEN":
                     f2 = next((m for m in range(k + 1, len(corpo)) if corpo[m][0] == "id" and corpo[m][1].upper() == "THEN"), len(corpo))
@@ -1438,7 +1463,12 @@ def v_origem_tabela_fisica(p, r):
     proprios = {f"{destino}.INFORMATION_SCHEMA", f"{c.src}.INFORMATION_SCHEMA", f"{destino}.__TABLES__",
                 f"{c.proj}.region-{c.regiao}.INFORMATION_SCHEMA"}
     for rel, txt in p.sqls("prd").items():
-        if re.search(r"\bEXTERNAL_QUERY\b|\bEXTERNAL_OBJECT_TRANSFORM\b|\bLOAD\s+DATA\b", txt, re.I):
+        try:
+            tk = lexico(txt)
+        except ErroLexico as e:
+            return "FALHA", f"{rel}: {e}"
+        if any(x[0] == "id" and x[1].upper() in ("EXTERNAL_QUERY", "EXTERNAL_OBJECT_TRANSFORM") for x in tk) or \
+                any(a[0] == "id" and a[1].upper() == "LOAD" and b[0] == "id" and b[1].upper() == "DATA" for a, b in zip(tk, tk[1:])):
             return "FALHA", f"leitura externa não suportada em {rel}"
         try:
             refs, ruins = leituras(txt)
@@ -1889,7 +1919,12 @@ GUARDA = re.compile(r"RAISE USING MESSAGE = 'ABORTA: (?:dataset )?(\w+) existe s
 def v_guarda_objeto(p, r):
     alteram = {}
     for rel, t in p.sqls().items():
-        if DESTROI.search(t):
+        try:
+            tk = lexico(t)
+        except ErroLexico as e:
+            return "FALHA", f"{rel}: {e}"
+        if any(a[0] == "id" and a[1].upper() in ("DROP", "TRUNCATE") and b[0] == "id" and b[1].upper() in
+               ("TABLE", "VIEW", "SCHEMA", "EXTERNAL", "MATERIALIZED", "FUNCTION", "PROCEDURE", "SNAPSHOT") for a, b in zip(tk, tk[1:])):
             return "FALHA", f"{rel}: instrução destrutiva (DROP ou TRUNCATE) no pacote"
         alts = list(ALTERA.finditer(t))
         if not alts:

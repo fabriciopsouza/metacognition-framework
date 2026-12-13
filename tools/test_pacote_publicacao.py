@@ -834,6 +834,22 @@ for nome, mut in (("comunicacao.email vazio", lambda pv: pv["comunicacao"].updat
     mut(pv)
     confere(rc_de(lambda: kit.validar_perfil(pv)) == 2, f"Q1-32 perfil com {nome}: rc 2")
 
+# rodada 4 do momento 3
+for nome, kw, esperado in (
+        ("Q4-01 aspas triplas não escondem leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", (SELECT \x27\x27\x27it\x27s --\x27\x27\x27 AS z FROM outro.ds.tab) AS q")}, ["P01", "P03"]),  # réplica com leitura a mais
+        ("Q4-02 fonte entre parênteses de junção", {"mut_m": regra("SELECT\n  {colunas}\nFROM (`{origem}.pedido` AS e JOIN `outro-proj.ds.tab` AS q USING (id_pedido))")}, ["P03"]),
+        ("Q4-04 caminho de coluna de fonte do escopo não é tabela", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", e.itens AS i WHERE e.loja > 'a'")}, []),
+        ("Q4-05 CASE coluna WHEN recodifica (não é réplica)", {"mut_m": regra("SELECT\n  {colunas}, CASE e.loja WHEN 'a' THEN 1 END AS z\n" + ORIG)}, [])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+for nome, sql in (("Q4-01 ';' depois de aspas triplas", "SELECT\n  {colunas}\n" + ORIG + " WHERE \x27\x27\x27it\x27s -- \x27\x27\x27 IS NOT NULL ; CREATE TABLE x.y.z AS SELECT 1"),
+                  ("Q4-03 sintaxe de pipe", "FROM `outro-proj.ds.tab` |> AGGREGATE SUM(valor) AS valor_total GROUP BY loja")):
+    confere(rc_de(lambda: ensaio(mut_m=regra(sql))) == 2, f"{nome}: gerar recusa (rc 2)")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)
