@@ -221,7 +221,7 @@ tabela (tabela · documentado (onde) · validado (veredito) · registrado (onde)
 |---|---|---|
 | alcance | `origens`, `auxiliares` (tabelas localizadas que o pacote não lê, como a da referência), `rastreio`, `medicoes` e as leituras dos SQL | toda tabela lida pelos SQL de produção e de desenvolvimento está em `origens` (no ambiente dela) ou em `auxiliares`; toda medição é de uma origem; auxiliar com nome qualificado `projeto.dataset.tabela`; nenhuma tabela repetida; `rastreio` = `{completo: true, quem, data}`, a declaração humana de que nenhuma tabela localizada no trabalho ficou fora (o que o kit não vê, como consulta de análise, é HUMANO) |
 | documentar | `documentacao` e `chave_natural` de cada tabela | `o_que`, `grao`, `regra_leitura`, `fonte` e `uso` com texto; `campos_usados` e `chave_natural` listas não vazias de identificadores |
-| validar | `validacao` de cada tabela | `referencia` com texto; `veredito` em VALIDADO, COM RESSALVA ou NÃO VALIDADO; `ressalva` com texto se COM RESSALVA; GAP da própria tabela se NÃO VALIDADO (GAP do pacote ou de outra tabela não serve); `data` válida; `evidencia` = `{arquivo, sha256, chave}`: arquivo de `evidencias/` dentro do pacote, sha256 igual ao do arquivo e `chave` = trecho do arquivo com o nome da tabela (palavra inteira) e só o veredito declarado (NÃO VALIDADO não vale como VALIDADO). A tentativa frustrada também tem evidência |
+| validar | `validacao` de cada tabela | `referencia` com texto; `veredito` em VALIDADO, COM RESSALVA ou NÃO VALIDADO; `ressalva` com texto se COM RESSALVA; GAP da própria tabela se NÃO VALIDADO (GAP do pacote ou de outra tabela não serve); `data` válida; `evidencia` = `{arquivo, sha256, chave}`: arquivo de `evidencias/` dentro do pacote, sha256 igual ao do arquivo e `chave` = trecho do arquivo com o nome da tabela (palavra inteira; `dataset.tabela` quando o nome curto se repete entre as tabelas rastreadas) e só o veredito declarado, lido sem acento, caixa e pontuação (negação até três palavras antes de VALIDADO conta como NÃO VALIDADO, nunca como VALIDADO; INVALIDADO não conta). A tentativa frustrada também tem evidência |
 | registrar | `registro` de cada tabela | `onde` (catálogo do projeto) com texto; `data` válida |
 | pipeline a ser agendada | `orquestracao`, `frescor`, `conferencia` | os verificadores do kit `orquestracao` (responsável, local, ordem dos SQL essenciais por forma, tempestividade por origem) e `frescor` (nível, cadência com evidência, alerta, preservação) dão PASSA, chamados pelo kit qualquer que seja o perfil; em cada forma, ao menos uma verificação que bloqueia e compara o objeto com a origem (`cobertura` ou `linha_a_linha`): o canário |
 
@@ -374,7 +374,11 @@ D-19 (bloco do rastreio de tabelas): momento 1 r1 Codex REPROVADO (3 altos: tabe
 dos SQL sem vínculo, evidência sem vínculo; 5 médios: canário por forma, identidade e GAP geral, casos por campo, casos de
 pipeline e de duas tabelas, tabela no PR ou handoff), tratados nesta versão: `auxiliares`, SQL de desenvolvimento, medições e
 declaração `rastreio`; verificadores `orquestracao` e `frescor`; evidência `{arquivo, sha256, chave}`; canário de dados por
-forma; nome qualificado e `gaps_pacote`; A6 por campo; SKILL.md, regra 7 e saída. Rodadas seguintes no PR do bloco.
+forma; nome qualificado e `gaps_pacote`; A6 por campo; SKILL.md, regra 7 e saída. r2 Sonnet REPROVADO (1 médio: a trava
+de NÃO VALIDADO só pegava a grafia exata; 2 baixos: homônimo reaproveitando a chave e conferência textual frouxa da
+SKILL.md), tratados com teste: veredito lido normalizado, nome qualificado no homônimo, conferência da fase (d), da regra 7 e
+da saída. Com o código já construído e revisto junto, segue o momento 3 (r1 Codex, família oposta à da última rodada do
+momento 1), sem rodada só da especificação (mesmo critério da D-13).
 
 ## 11. Checklist dos princípios (coluna do autor)
 

@@ -2392,16 +2392,26 @@ def falta_documentar(o):
 
 
 def vereditos_em(texto):
-    """Vereditos citados no texto; NÃO VALIDADO não conta também como VALIDADO."""
-    achados = [x for x in VEREDITOS if x in texto]
-    if "NÃO VALIDADO" in achados and texto.replace("NÃO VALIDADO", "").find("VALIDADO") < 0:
-        achados.remove("VALIDADO")
-    return achados
+    """Vereditos citados no texto, depois de tirar acento, caixa e pontuação: negação (NAO, NEM, NUNCA, SEM) até três
+    palavras antes de VALIDADO conta como NÃO VALIDADO e não também como VALIDADO; INVALIDADO não conta como nenhum."""
+    import unicodedata
+    n = " " + re.sub(r"[^A-Z0-9]+", " ", unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode().upper()) + " "
+    achados = []
+    neg = re.compile(r" (?:NAO|NEM|NUNCA|SEM)(?: [A-Z0-9]+){0,3}? VALIDAD[OA]S? ")
+    if neg.search(n):
+        achados.append("NÃO VALIDADO")
+        n = neg.sub(" ", n)
+    if re.search(r" COM RESSALVAS? ", n):
+        achados.append("COM RESSALVA")
+    if re.search(r" VALIDAD[OA]S? ", n):
+        achados.append("VALIDADO")
+    return sorted(achados)
 
 
 def falta_validar(p, o, nome):
     """Forma e vínculo da validação: a evidência é um arquivo de evidencias/ com o sha256 declarado e um trecho (chave)
-    que traz o nome da tabela e o veredito; o conteúdo da validação fica com o humano (regra 3 da skill)."""
+    que traz o nome da tabela (`nome`: o curto, ou o qualificado quando o curto se repete) e só o veredito declarado; o
+    conteúdo da validação fica com o humano (regra 3 da skill)."""
     v = o.get("validacao")
     if not isinstance(v, dict):
         return "sem validacao"
@@ -2427,7 +2437,7 @@ def falta_validar(p, o, nome):
     elif ev.get("sha256") != sha256_arquivo(p.caminho(arq)):
         falta.append("evidencia.sha256 (diferente do arquivo)")
     elif not (isinstance(chave, str) and chave in p.ler(arq) and vereditos_em(chave) == [v.get("veredito")]
-              and re.search(r"(?<![A-Za-z0-9_])" + re.escape(nome.split(".")[-1]) + r"(?![A-Za-z0-9_])", chave)):
+              and re.search(r"(?<![A-Za-z0-9_-])" + re.escape(nome) + r"(?![A-Za-z0-9_])", chave)):
         falta.append("evidencia.chave (trecho do arquivo com o nome da tabela e só o veredito declarado)")
     return ", ".join(falta)
 
@@ -2514,8 +2524,10 @@ def rastreio_tabelas(p):
         o = m["orquestracao"]
         objeto = f"{', '.join(objs)} em {c.proj}.{c.ds}; agendamento: {o['dag_responsavel']}, {o['dag_local']}"
     linhas = []
+    curto = [x.split(".")[-1] for x, _o in tabelas]
     for x, o in tabelas:
-        f_doc, f_val, f_reg = falta_documentar(o), falta_validar(p, o, x), falta_registrar(o)
+        nome_chave = x.split(".")[-1] if curto.count(x.split(".")[-1]) == 1 else x.split(".", 1)[1]  # dataset.tabela no homônimo
+        f_doc, f_val, f_reg = falta_documentar(o), falta_validar(p, o, nome_chave), falta_registrar(o)
         v = o.get("validacao") if isinstance(o.get("validacao"), dict) else {}
         meus = [g for g in gaps if g["origem"] == x]
         for passo, motivo in (("documentar", f_doc), ("validar", f_val), ("registrar", f_reg)):

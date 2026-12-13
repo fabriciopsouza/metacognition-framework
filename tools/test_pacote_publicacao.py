@@ -1174,6 +1174,15 @@ casos += [
     ("VALIDADO com chave que diz NÃO VALIDADO", ev("chave", "pedido: NÃO VALIDADO, sem acesso ao relatorio"), "FALHA"),
     ("chave da evidência sem o veredito declarado", lambda m: org(m)["validacao"].update(veredito="COM RESSALVA", ressalva="centavos"), "FALHA"),
     ("chave da evidência com nome que só contém o da tabela", ev("chave", "pedido_item: VALIDADO"), "FALHA"),
+    ("VALIDADO com chave NAO VALIDADO sem acento", ev("chave", "pedido: NAO VALIDADO, sem acesso"), "FALHA"),
+    ("VALIDADO com chave NÃO VALIDADO com dois espaços", ev("chave", "pedido: NÃO  VALIDADO, dois espacos"), "FALHA"),
+    ("VALIDADO com chave nao foi validado", ev("chave", "pedido: nao foi validado ainda"), "FALHA"),
+    ("VALIDADO com chave INVALIDADO", ev("chave", "pedido: INVALIDADO pela area"), "FALHA"),
+    ("NÃO VALIDADO com chave sem acento e GAP da tabela", com_gap(lambda m: org(m)["validacao"].update(veredito="NÃO VALIDADO",
+        evidencia=dict(org(m)["validacao"]["evidencia"], chave="pedido: NAO VALIDADO, sem acesso"))), "GAP"),
+    ("chave com o nome qualificado completo", ev("chave", "exemplo-hub-prd.trusted_vendas.pedido: VALIDADO contra o relatorio"), "PASSA"),
+    ("auxiliar homônima da origem reaproveitando a chave dela", lambda m: aux(m).update(
+        tabela="exemplo-hub-prd.ref_vendas.pedido", validacao=copy.deepcopy(org(m)["validacao"])), "FALHA"),
     ("evidência em texto solto", campo("validacao", "evidencia", "evidencias/execucao.json"), "FALHA"),
     ("evidência ausente", ev("arquivo", "evidencias/nao_existe.json"), "FALHA"),
     ("evidência fora de evidencias/", ev("arquivo", "README.md"), "FALHA"),
@@ -1258,7 +1267,10 @@ confere(len(rastreio(r)["gaps_pacote"]) == 1 and all(x["gaps"] == [] for x in ra
 r, out_sem_reg = ensaio(mut_m=tira("registro"))
 confere(falhas(r) == [] and rastreio(r)["resultado"] == "FALHA" and rc_cli("verificar", out_sem_reg, "--perfil", PERFIL_ARQ) == 1,
         "A6 FALHA só no rastreio de tabelas dá rc 1", (falhas(r), rastreio(r)["resultado"]))
-confere("rastreio_tabelas" in SK and "PR ou handoff" in SK, "A6 SKILL.md: a tabela de rastreio vai ao PR ou handoff")
+confere(re.search(r"\n\| \(d\) \|[^\n]*Rastrear cada tabela localizada[^\n]*regra 7", SK) is not None
+        and re.search(r"\n7\. Rastreio de tabelas do GCP[\s\S]*?GAP[\s\S]*?não\s+dispensa nenhum passo[\s\S]*?rc 1", SK) is not None
+        and re.search(r"## Saída ao dono[\s\S]*tabela de rastreio[\s\S]*rastreio_tabelas\.linhas[\s\S]*PR ou handoff", SK) is not None,
+        "A6 SKILL.md: fase (d) com o rastreio, regra 7 (GAP não dispensa passo; FALHA dá rc 1) e a tabela no PR ou handoff")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")

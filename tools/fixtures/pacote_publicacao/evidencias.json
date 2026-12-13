@@ -115,6 +115,11 @@
   "relatorio_dia: VALIDADO contra o extrato de exemplo",
   "pedido: NÃO VALIDADO, sem acesso ao relatorio",
   "pedido: COM RESSALVA, arredondamento de centavos",
-  "cliente: VALIDADO contra o cadastro de exemplo"
+  "cliente: VALIDADO contra o cadastro de exemplo",
+  "pedido: NAO VALIDADO, sem acesso",
+  "pedido: NÃO  VALIDADO, dois espacos",
+  "pedido: nao foi validado ainda",
+  "pedido: INVALIDADO pela area",
+  "exemplo-hub-prd.trusted_vendas.pedido: VALIDADO contra o relatorio"
  ]
 }
