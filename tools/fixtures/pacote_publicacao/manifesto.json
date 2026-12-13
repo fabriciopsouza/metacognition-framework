@@ -1,0 +1,844 @@
+{
+ "versao_manifesto": 1,
+ "nota": "Manifesto FICTÍCIO, só para o canário. Nenhum dado real.",
+ "pacote": {
+  "codigo": "EXPKG-PED-20261213-01",
+  "versao": "v1",
+  "marca": "[exemplo_rf]",
+  "codigo_projeto": "EXPKG",
+  "nome_projeto": "exemplo-vendas"
+ },
+ "formas": [
+  "A",
+  "B"
+ ],
+ "ambientes": {
+  "prd": {
+   "projeto": "exemplo-proj-prd",
+   "origem": "exemplo-hub-prd.trusted_vendas",
+   "nota_origem": "."
+  },
+  "dev": {
+   "projeto": "exemplo-proj-dev",
+   "origem": "exemplo-hub-prd.trusted_vendas",
+   "nota_origem": "."
+  }
+ },
+ "dataset": {
+  "nome": "rf_vendas",
+  "descricao": "Camada final de vendas do exemplo: venda por dia e loja e conferencia."
+ },
+ "rotulos": {
+  "pares": [
+   [
+    "name",
+    "exemplo_vendas"
+   ],
+   [
+    "application",
+    "vendas"
+   ],
+   [
+    "management",
+    "area-sub-time"
+   ],
+   [
+    "department",
+    "cc0001"
+   ],
+   [
+    "owner",
+    "time"
+   ],
+   [
+    "environment",
+    "{ambiente}"
+   ]
+  ],
+  "conferencia": [
+   {
+    "chave": "management",
+    "valor": "area-sub-time",
+    "fonte": "Cadastro Exemplo",
+    "data": "10/12/2026",
+    "evidencia": "exportacao do cadastro"
+   },
+   {
+    "chave": "department",
+    "valor": "cc0001",
+    "fonte": "Cadastro Exemplo",
+    "data": "10/12/2026",
+    "evidencia": "exportacao do cadastro"
+   },
+   {
+    "chave": "owner",
+    "valor": "time",
+    "fonte": "Cadastro Exemplo",
+    "data": "10/12/2026",
+    "evidencia": "exportacao do cadastro"
+   }
+  ]
+ },
+ "produto": {
+  "descricao": "venda diaria por loja",
+  "grao": "uma linha por dia x loja",
+  "regra": "soma dos pedidos do dia por loja",
+  "consumo": "painel de vendas",
+  "verificacao_regra": "V4",
+  "onde": {
+   "ET": "## 2. Escopo",
+   "README": "## 1. Produto"
+  }
+ },
+ "objeto": {
+  "prefixo": "vdia",
+  "view": "vw_venda_dia_loja",
+  "tabela": "ft_venda_dia_loja",
+  "chave": "vdia_chv_ide",
+  "cluster": [
+   "vdia_dat_venda"
+  ],
+  "descricao": "Venda por dia e loja (exemplo).",
+  "alias_linha": "e",
+  "justificativa_view": "frescor igual ao da origem, sem copia"
+ },
+ "colunas": [
+  {
+   "nome": "vdia_chv_ide",
+   "tipo": "STRING",
+   "expr": "CONCAT(FORMAT_DATE('%Y%m%d', e.dia), '-', e.loja)",
+   "origem": "data_pedido, loja",
+   "descricao": "Chave primaria da linha: AAAAMMDD-loja. Unica e nao nula; uma linha por dia x loja."
+  },
+  {
+   "nome": "vdia_dat_venda",
+   "tipo": "DATE",
+   "expr": "e.dia",
+   "origem": "data_pedido",
+   "descricao": "Dia da venda (data do pedido no fuso da loja). Nunca nulo."
+  },
+  {
+   "nome": "vdia_cod_loja",
+   "tipo": "STRING",
+   "expr": "e.loja",
+   "origem": "loja",
+   "descricao": "Codigo da loja que vendeu. Nunca nulo; o consumidor junta com o cadastro de lojas."
+  },
+  {
+   "nome": "vdia_val_venda",
+   "tipo": "NUMERIC",
+   "expr": "e.valor_total",
+   "origem": "valor",
+   "descricao": "Valor vendido no dia, em reais (R$), soma dos pedidos; zero quando so houve pedido cancelado."
+  },
+  {
+   "nome": "vdia_ind_devolucao",
+   "tipo": "BOOL",
+   "expr": "e.tem_devolucao",
+   "origem": "devolvido",
+   "descricao": "Verdadeiro quando ao menos um pedido do dia na loja foi devolvido; falso caso contrario."
+  }
+ ],
+ "fora": [
+  [
+   "cliente",
+   "dado pessoal fora do produto"
+  ]
+ ],
+ "colunas_grao": [
+  "vdia_dat_venda",
+  "vdia_cod_loja"
+ ],
+ "regra_sql": "WITH e AS (\n  SELECT DATE(data_pedido) AS dia, loja, SUM(valor) AS valor_total, LOGICAL_OR(devolvido) AS tem_devolucao\n  FROM `{origem}.pedido`\n  GROUP BY 1, 2\n)\nSELECT\n  {colunas}\nFROM e",
+ "chaves_origem_sql": "SELECT DATE(data_pedido), loja FROM `{origem}.pedido` GROUP BY 1, 2",
+ "impressao_sql": "CONCAT(FORMAT_TIMESTAMP('%FT%T', (SELECT MAX(atualizado_em) FROM `{origem}.pedido`)), '|', CAST((SELECT COUNT(*) FROM `{origem}.pedido`) AS STRING))",
+ "origens": [
+  {
+   "tabela": "pedido",
+   "carimbo": "atualizado_em",
+   "chave_natural": [
+    "id_pedido"
+   ]
+  }
+ ],
+ "medicoes": [
+  {
+   "origem": "pedido",
+   "conta": "publicadora",
+   "ambiente": "prd",
+   "data": "10/12/2026",
+   "consulta": "INFORMATION_SCHEMA.TABLES",
+   "resultado": {
+    "tipo_fisico": "BASE TABLE"
+   }
+  }
+ ],
+ "prerequisito": {
+  "acao_se_diferente": "parar e avisar o time de dados do exemplo"
+ },
+ "carga": {
+  "nota": "testado no desenvolvimento do exemplo",
+  "acao_se_falha": "avisar o time de dados do exemplo"
+ },
+ "conferencia": {
+  "tabela": "ft_venda_dia_conferencia",
+  "prefixo": "vdcf",
+  "descricao": "Conferencia da venda por dia e loja (exemplo).",
+  "desc_codigo": "Codigo da verificacao (V1 a V10, F1 e COB).",
+  "ctes": "ref AS (\n  SELECT DATE(data_pedido) AS dia, loja, SUM(valor) AS total FROM `{origem}.pedido` GROUP BY 1, 2\n)",
+  "contrato": {
+   "A": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7",
+    "V9",
+    "V10",
+    "F1"
+   ],
+   "B": [
+    "V1",
+    "V2",
+    "V3",
+    "V4",
+    "V5",
+    "V6",
+    "V7",
+    "V8",
+    "V10",
+    "F1"
+   ]
+  },
+  "impressao_descricao": "impressao da origem (maior carimbo e linhas)",
+  "f1_doc": {
+   "o_que": "impressao da origem",
+   "esperado": "informativa; nula = `FALHA`"
+  },
+  "verificacoes": [
+   {
+    "codigo": "V1",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "chave_unica",
+    "modo": "bloqueia",
+    "doc": {
+     "o_que": "chave unica",
+     "esperado": "0 repetidas"
+    }
+   },
+   {
+    "codigo": "V2",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "grao_nao_nulo",
+    "modo": "bloqueia",
+    "doc": {
+     "o_que": "chave e grao nao nulos",
+     "esperado": "0 linhas"
+    }
+   },
+   {
+    "codigo": "V3",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "cobertura",
+    "modo": "bloqueia",
+    "categoria": "cobertura",
+    "descricao": "cobertura: chaves do objeto = chaves da origem, nos dois sentidos",
+    "ref_chaves": "SELECT dia, loja FROM ref",
+    "ref_tabela": "ref",
+    "doc": {
+     "o_que": "chaves iguais as da origem",
+     "esperado": "diferenca 0"
+    }
+   },
+   {
+    "codigo": "V4",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "sql",
+    "modo": "bloqueia",
+    "categoria": "soma_nao_nulos",
+    "descricao": "soma e nao nulos do valor por dia = origem",
+    "esperado": "0 dias diferentes",
+    "obtido": "(SELECT COUNTIF(ABS(IFNULL(x.s, 0) - IFNULL(r.s, 0)) > 0.005 OR IFNULL(x.n, -1) != IFNULL(r.n, -1)) FROM\n      (SELECT vdia_dat_venda AS dia, SUM(vdia_val_venda) AS s, COUNT(vdia_val_venda) AS n FROM {X} GROUP BY 1) x\n      FULL JOIN (SELECT dia, SUM(total) AS s, COUNT(total) AS n FROM ref GROUP BY 1) r USING (dia))",
+    "condicao": "obt = 0",
+    "doc": {
+     "o_que": "soma e nao nulos por dia",
+     "esperado": "0 dias"
+    }
+   },
+   {
+    "codigo": "V5",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "descricao",
+    "modo": "bloqueia",
+    "doc": {
+     "o_que": "descricao em todas as colunas",
+     "esperado": "todas"
+    }
+   },
+   {
+    "codigo": "V6",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "rotulos",
+    "modo": "bloqueia",
+    "doc": {
+     "o_que": "rotulos exatos",
+     "esperado": "todos os pares"
+    }
+   },
+   {
+    "codigo": "V7",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "linha_a_linha",
+    "modo": "bloqueia",
+    "categoria": "linha_a_linha",
+    "doc": {
+     "o_que": "objeto = regra linha a linha",
+     "esperado": "0 linhas"
+    }
+   },
+   {
+    "codigo": "V8",
+    "formas": [
+     "B"
+    ],
+    "tipo": "chave_declarada",
+    "modo": "bloqueia",
+    "doc": {
+     "o_que": "chave primaria declarada",
+     "esperado": "1"
+    }
+   },
+   {
+    "codigo": "V9",
+    "formas": [
+     "A"
+    ],
+    "tipo": "origens_da_view",
+    "modo": "bloqueia",
+    "nota": {
+     "prd": "producao",
+     "dev": "desenvolvimento"
+    },
+    "doc": {
+     "o_que": "a view le so as origens",
+     "esperado": "1"
+    }
+   },
+   {
+    "codigo": "V10",
+    "formas": [
+     "A",
+     "B"
+    ],
+    "tipo": "sql",
+    "modo": "informa",
+    "descricao": "dias com venda negativa",
+    "esperado": "0 (informa)",
+    "obtido": "(SELECT COUNTIF(vdia_val_venda < 0) FROM {X})",
+    "condicao": "obt = 0",
+    "doc": {
+     "o_que": "venda negativa",
+     "esperado": "informa"
+    }
+   }
+  ]
+ },
+ "de_para": {
+  "texto_origem": "`trusted_vendas.pedido`"
+ },
+ "orquestracao": {
+  "dag_responsavel": "publicador",
+  "dag_local": "orquestrador do publicador",
+  "ordem_sql": [
+   "sql/00_pre_requisitos_acesso.sql",
+   "sql/prd/00_dataset_rf_vendas.prd.sql",
+   "sql/prd/01A_vw_venda_dia_loja.prd.sql",
+   "sql/prd/01B_ft_venda_dia_loja.prd.sql",
+   "sql/prd/02_ft_venda_dia_conferencia.prd.sql",
+   "carga/prd_forma_B/01_carga.prd.sql",
+   "sql/prd/03B_conferencia_tabela.prd.sql",
+   "sql/prd/03A_conferencia_view.prd.sql"
+  ],
+  "tempestividade": [
+   {
+    "origem": "pedido",
+    "cadencia": "uma carga por dia, de madrugada",
+    "deteccao_fim": "carimbo maximo do dia"
+   }
+  ]
+ },
+ "frescor": {
+  "regime": "diario",
+  "cadencia": {
+   "valor": "1 por dia",
+   "classificacao": "observada",
+   "evidencia": "30 dias medidos"
+  },
+  "alerta": "conferencia acusa origem parada",
+  "preservacao": "a ultima carga aprovada fica"
+ },
+ "provas": {
+  "carga": [
+   {
+    "caso": "carga_chave_repetida",
+    "script": "carga/dev_forma_B/01_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "c_rep",
+    "leitor": "erro_aborta",
+    "forma": "B"
+   },
+   {
+    "caso": "carga_chave_trocada",
+    "script": "carga/dev_forma_B/01_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "c_troc",
+    "leitor": "erro_aborta",
+    "forma": "B"
+   },
+   {
+    "caso": "carga_origem_vazia",
+    "script": "carga/dev_forma_B/01_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "c_vazia",
+    "leitor": "erro_aborta",
+    "forma": "B"
+   }
+  ],
+  "disparo": [
+   {
+    "caso": "ramo0",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_0",
+    "leitor": "acao_por_forma",
+    "ramo": 0,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   },
+   {
+    "caso": "ramo1",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_1",
+    "leitor": "acao_por_forma",
+    "ramo": 1,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   },
+   {
+    "caso": "ramo2",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_2",
+    "leitor": "acao_por_forma",
+    "ramo": 2,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   },
+   {
+    "caso": "ramo3",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_3",
+    "leitor": "acao_por_forma",
+    "ramo": 3,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   },
+   {
+    "caso": "ramo4",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_4",
+    "leitor": "acao_por_forma",
+    "ramo": 4,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   },
+   {
+    "caso": "ramo5",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_5",
+    "leitor": "acao_por_forma",
+    "ramo": 5,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   },
+   {
+    "caso": "ramo6",
+    "script": "carga/dev_forma_B/00_decide_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "d_6",
+    "leitor": "acao_por_forma",
+    "ramo": 6,
+    "formas": [
+     "A",
+     "B"
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
+   }
+  ],
+  "guarda": [
+   {
+    "caso": "guarda0",
+    "script": "sql/dev/00_dataset_rf_vendas.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_0",
+    "leitor": "erro_aborta"
+   },
+   {
+    "caso": "guarda1",
+    "script": "sql/dev/01A_vw_venda_dia_loja.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_1",
+    "leitor": "erro_aborta"
+   },
+   {
+    "caso": "guarda2",
+    "script": "sql/dev/01B_ft_venda_dia_loja.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_2",
+    "leitor": "erro_aborta"
+   },
+   {
+    "caso": "guarda3",
+    "script": "sql/dev/02_ft_venda_dia_conferencia.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_3",
+    "leitor": "erro_aborta"
+   },
+   {
+    "caso": "guarda4",
+    "script": "sql/dev/03A_conferencia_view.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_4",
+    "leitor": "erro_aborta"
+   },
+   {
+    "caso": "guarda5",
+    "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_5",
+    "leitor": "erro_aborta"
+   },
+   {
+    "caso": "guarda6",
+    "script": "carga/dev_forma_B/01_carga.dev.sql",
+    "arquivo": "evidencias/execucao.json",
+    "chave": "g_6",
+    "leitor": "erro_aborta"
+   }
+  ]
+ },
+ "sabotagens": [
+  {
+   "verificacoes": [
+    "V1"
+   ],
+   "mutacao": "linha duplicada",
+   "resultado": "V1 `FALHA`",
+   "referencia": "execucao, `s_v1`",
+   "provas": [
+    {
+     "caso": "sab_V1",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v1",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V2"
+   ],
+   "mutacao": "loja nula",
+   "resultado": "V2 `FALHA`",
+   "referencia": "execucao, `s_v2`",
+   "provas": [
+    {
+     "caso": "sab_V2",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v2",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V3"
+   ],
+   "mutacao": "chave trocada",
+   "resultado": "V3 `FALHA`",
+   "referencia": "execucao, `s_v3`",
+   "provas": [
+    {
+     "caso": "sab_V3",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v3",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V4"
+   ],
+   "mutacao": "valor alterado",
+   "resultado": "V4 `FALHA`",
+   "referencia": "execucao, `s_v4`",
+   "provas": [
+    {
+     "caso": "sab_V4",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v4",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V5"
+   ],
+   "mutacao": "descricao apagada",
+   "resultado": "V5 `FALHA`",
+   "referencia": "execucao, `s_v5`",
+   "provas": [
+    {
+     "caso": "sab_V5",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v5",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V6"
+   ],
+   "mutacao": "rotulo trocado",
+   "resultado": "V6 `FALHA`",
+   "referencia": "execucao, `s_v6`",
+   "provas": [
+    {
+     "caso": "sab_V6",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v6",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V7"
+   ],
+   "mutacao": "linha alterada",
+   "resultado": "V7 `FALHA`",
+   "referencia": "execucao, `s_v7`",
+   "provas": [
+    {
+     "caso": "sab_V7",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v7",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V8"
+   ],
+   "mutacao": "chave primaria removida",
+   "resultado": "V8 `FALHA`",
+   "referencia": "execucao, `s_v8`",
+   "provas": [
+    {
+     "caso": "sab_V8",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v8",
+     "leitor": "lista_codigos",
+     "forma": "B"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "V9"
+   ],
+   "mutacao": "origem extra na view",
+   "resultado": "V9 `FALHA`",
+   "referencia": "execucao, `s_v9`",
+   "provas": [
+    {
+     "caso": "sab_V9",
+     "script": "sql/dev/03A_conferencia_view.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_v9",
+     "leitor": "lista_codigos",
+     "forma": "A"
+    }
+   ]
+  },
+  {
+   "verificacoes": [
+    "F1",
+    "COB"
+   ],
+   "mutacao": "impressao nula",
+   "resultado": "F1 e COB `FALHA`",
+   "referencia": "execucao, `s_f1`",
+   "provas": [
+    {
+     "caso": "sab_F1",
+     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
+     "arquivo": "evidencias/execucao.json",
+     "chave": "s_f1",
+     "leitor": "mapa_status",
+     "forma": "B"
+    }
+   ]
+  }
+ ],
+ "papeis": {
+  "README": "README.md",
+  "ET": "ET.md",
+  "EF": "EF.md",
+  "AVISO": "AVISO.md",
+  "ACEITE": "testes/aceite.md"
+ },
+ "email": "pedido/EMAIL.md",
+ "documentos": {
+  "README.md": [
+   {
+    "texto": "# Pacote de publicação: vendas por dia e loja (exemplo fictício)\n\nPedido EXPKG-PED-20261213-01.\n\n## 1. Produto\n\nUma linha por dia x loja, soma dos pedidos. Consumo: painel de vendas.\n\n## 6. Conferência\n\n"
+   },
+   {
+    "gerado": "verificacoes"
+   },
+   {
+    "texto": "\nFim.\n"
+   }
+  ],
+  "ET.md": [
+   {
+    "texto": "# ET: vendas por dia e loja (exemplo fictício)\n\n## 1. Objetivo\n\nPublicar a venda diária por loja.\n\n## 2. Escopo\n\nUm objeto, formas A e B.\n\n## 3. Arquitetura\n\nTabela e view na camada final.\n\n## 4. Impactos / riscos\n\nOrigem parada: alerta.\n\n## Anexo gerado: rótulos\n\n"
+   },
+   {
+    "gerado": "rotulos"
+   },
+   {
+    "texto": "\n## Anexo gerado: conformidade com o perfil\n\n"
+   },
+   {
+    "gerado": "conformidade"
+   }
+  ],
+  "EF.md": [
+   {
+    "texto": "# EF: vendas por dia e loja (exemplo fictício)\n\n## 1. Análise\n\nHoje a venda diária vem de planilha.\n\n## 2. Especificação Funcional\n\nRF01: venda por dia e loja.\n\n## Anexo gerado: verificações\n\n"
+   },
+   {
+    "gerado": "verificacoes"
+   }
+  ],
+  "AVISO.md": [
+   {
+    "texto": "# Aviso aos consumidores (exemplo fictício)\n\nObjeto novo.\n\n## Anexo gerado: colunas\n\n"
+   },
+   {
+    "gerado": "colunas"
+   }
+  ],
+  "testes/aceite.md": [
+   {
+    "texto": "# Aceite (exemplo fictício)\n\n## 2.1 Cada verificação bloqueante e a sabotagem que a reprova\n\n"
+   },
+   {
+    "gerado": "sabotagens"
+   }
+  ],
+  "pedido/EMAIL.md": [
+   {
+    "texto": "# E-mail ao publicador (exemplo fictício)\n\n**Assunto:** [EXPKG-PED-20261213-01] Publicação da venda diária por loja\n\n---\n\nOlá.\n\nSegue o pacote. Pergunta de fato: há janela de manutenção na próxima semana?\n\nCódigo: EXPKG-PED-20261213-01 · Projeto exemplo-vendas\n\n---\n\nRegistro do envio: a preencher.\n"
+   }
+  ]
+ },
+ "pessoas": []
+}

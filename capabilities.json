@@ -2569,6 +2569,33 @@
    "canario": "tools/test_runbook_analise.py",
    "espera": "SABOTAGEM DO PLANO: Roteiro sem a coluna Status reprova"
   }
+ },
+ {
+  "id": "pacote-publicacao",
+  "title": "Pacote de objetos de dados para publicador terceiro na camada final: skill com fases (a) a (h), kit que gera SQL, documentos, e-mail e checklist por manifesto e verificador que reprova o pacote fora do perfil do publicador (lido da biblioteca da empresa)",
+  "status": "PROVIDES",
+  "enforcement": "fail-closed",
+  "ai_owner": "claude",
+  "mechanism": ".agent/skills/pacote-publicacao/kit/pacote.py",
+  "test": "tools/test_pacote_publicacao.py",
+  "adr": "docs/specs/pacote-publicacao/spec.md",
+  "doc": ".agent/skills/pacote-publicacao/SKILL.md",
+  "cross_ai": false,
+  "tags": [
+   "dados",
+   "publicacao",
+   "perfil",
+   "manifesto",
+   "canary"
+  ],
+  "note": "T-20261212-2339 (orquestrador multi-IA), 13/12/2026. Só dado fictício no canário; a prova com o pacote real e o perfil real é local, no repositório do pacote (A1-RESULTADO.md). Plataforma: BigQuery. O verificador confere forma e vínculo das evidências, não a autenticidade (nível EVIDÊNCIA).",
+  "mutacao": {
+   "arquivo": ".agent/skills/pacote-publicacao/kit/pacote.py",
+   "de": "    \"carga_assert\": v_carga_assert,",
+   "para": "    \"carga_assert\": v_produto_declarado,",
+   "canario": "tools/test_pacote_publicacao.py",
+   "espera": "FAIL A2 S7 carga sem ASSERT"
+  }
  }
  ],
  "registry_waivers": [
