@@ -152,12 +152,11 @@ def nome_qualificado(toks, i):
     return nome, j
 
 
-def ler_apelido(toks, j, apelidos):
-    """Lê o apelido opcional depois de uma fonte e o guarda no escopo dado."""
+def pular_apelido(toks, j):
+    """Pula o apelido opcional depois de uma fonte (pela D-16 o apelido não muda o inventário de leituras)."""
     if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() == "AS":
         j += 1
     if j < len(toks) and ((toks[j][0] == "id" and toks[j][1].upper() not in NAO_APELIDO) or toks[j][0] == "crase"):
-        apelidos.add(toks[j][1].strip("`").lower())
         j += 1
     return j
 
@@ -170,7 +169,7 @@ def leituras(sql):
     # tabela temporária vale depois do ';' da instrução que a cria; CTE só depois do ')' que fecha o corpo, no escopo dela
     temporarias, temp_pendente, cte_pendente = set(), None, None
     refs, ruins = set(), []
-    pilha = [{"select": False, "from": False, "apelidos": set(), "ctes": set()}]
+    pilha = [{"select": False, "from": False, "ctes": set()}]
     esperando, i, apos_unnest = False, 0, False
     while i < len(toks):
         tipo, v = toks[i]
@@ -186,9 +185,9 @@ def leituras(sql):
             if temp_pendente:
                 temporarias.add(temp_pendente)
                 temp_pendente = None
-            pilha, esperando = [{"select": False, "from": False, "apelidos": set(), "ctes": set()}], False
+            pilha, esperando = [{"select": False, "from": False, "ctes": set()}], False
         elif (tipo, v) == ("op", "["):
-            pilha.append({"select": False, "from": False, "apelidos": set(), "ctes": set(), "colchete": True})
+            pilha.append({"select": False, "from": False, "ctes": set(), "colchete": True})
         elif (tipo, v) == ("op", "]"):
             if len(pilha) > 1 and pilha[-1].get("colchete"):
                 pilha.pop()
@@ -199,7 +198,7 @@ def leituras(sql):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
             antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             funcao = antes_p in FUNCOES_COM_FROM  # lista branca: só nelas o FROM de dentro não é consulta
-            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "ctes": set(), "funcao": funcao,
+            pilha.append({"select": False, "from": False, "fonte": esperando, "ctes": set(), "funcao": funcao,
                           "cte": cte_pendente if toks[i - 1][0] == "id" and toks[i - 1][1].upper() == "AS" else None})
             esperando, apos_unnest, cte_pendente = False, False, None
         elif (tipo, v) == ("op", ")"):
@@ -207,7 +206,7 @@ def leituras(sql):
             if fr.get("cte"):
                 pilha[-1]["ctes"].add(fr["cte"])  # a CTE passa a valer só depois do corpo dela (sem autorreferência)
             if fr.get("fonte"):
-                i = ler_apelido(toks, i + 1, pilha[-1]["apelidos"])
+                i = pular_apelido(toks, i + 1)
                 continue
         elif esperando:
             esperando = False
@@ -224,13 +223,12 @@ def leituras(sql):
                     refs.add(nome)
                 elif nome.lower() not in temporarias and not any(nome.lower() in f["ctes"] for f in pilha):
                     ruins.append(nome)
-                i = ler_apelido(toks, j, topo["apelidos"])
+                i = pular_apelido(toks, j)
                 continue
             else:
                 ruins.append(f"fonte não reconhecida: {v}")
         elif tipo == "id" and V == "SELECT":
             topo["select"], topo["from"] = True, False
-            topo["apelidos"] = set()  # cada ramo de uma consulta composta tem os seus apelidos
         elif tipo == "id" and V == "FROM":
             antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             abre_instrucao = i < 2 or toks[i - 2] == ("op", ";")
@@ -242,8 +240,6 @@ def leituras(sql):
                 ruins.append("FROM sem SELECT no escopo (consulta não suportada pelo kit)")
         elif tipo == "id" and V in FIM_DE_FROM:
             topo["from"] = False
-            if V in ("UNION", "EXCEPT", "INTERSECT"):
-                topo["apelidos"] = set()  # o ramo seguinte de uma consulta composta não vê os apelidos do anterior
         elif topo["from"] and ((tipo == "id" and V == "JOIN") or (tipo, v) == ("op", ",")):
             esperando = True
         i += 1

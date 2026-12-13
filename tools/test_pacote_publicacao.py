@@ -996,7 +996,7 @@ confere(ruins_t == ["resultado"], "Q12-03 tabela temporária usada antes de cria
 # rodada 13 do momento 3: visibilidade de apelidos
 for nome, sql, esperado in (
         ("Q13-01 tabela de duas partes entre crases não é caminho do apelido", "SELECT\n  {colunas}\n" + ORIG + " CROSS JOIN `e.oculta` WHERE e.loja <> 'x'", ["P03"]),
-        ("Q13-02 apelido do ramo esquerdo não vale no ramo direito entre parênteses",
+        ("Q13-02/D-16 nome com ponto é tabela também em ramo de UNION entre parênteses",
          "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM `{origem}.pedido` AS x UNION ALL (SELECT 1 FROM x.oculta))", ["P03"]),
         ("Q13-03 janela nomeada não vira CTE (leitura depois da janela)",
          "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM `{origem}.pedido` AS x WINDOW w2 AS (ORDER BY x.dia) UNION ALL SELECT 1 FROM w2)", ["P03"])):

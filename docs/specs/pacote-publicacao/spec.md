@@ -39,10 +39,11 @@ depois de ponto, gravação por hard link), corrigidos com teste. r10 Sonnet REP
 literal `1.` antes de FROM), corrigidos com teste por classe (palavras não reservadas e literais antes de FROM e JOIN). r11 Codex REPROVADO (1 alto: CTE
 global; 2 médios), corrigidos com teste: CTE por escopo. r12 Sonnet REPROVADO (1 médio: CTE valia no próprio corpo), corrigido: CTE só
 depois do corpo e só na lista WITH; tabela temporária só depois do ';'; CTE recursiva não suportada (declarado). r13 Codex REPROVADO (2 altos de visibilidade de apelido, 1 médio de teste),
-corrigidos com teste: crase com ponto é tabela; operador de conjunto encerra os apelidos do ramo. D-16, pela opção de
+corrigidos com teste. D-16, pela opção de
 menor risco, fecha a classe de visibilidade de apelidos (r4, r5, r7, r13): todo nome com ponto em posição de fonte é tabela;
 array de coluna se lê só com UNNEST(...) (falso positivo possível em SQL válido, do lado seguro, com remédio declarado na
-SKILL.md). r14 Sonnet.
+SKILL.md); com ela, o rastreio de apelidos saiu do kit. r14 Sonnet: nenhum dano real; só código morto de apelido (médio),
+removido sem mudança de comportamento. r15 Codex (confirmação).
 
 ## 1. Objetivo
 
@@ -296,11 +297,11 @@ no molde (D-04), execução no GCP, outra plataforma.
 | D-09 | gatilho literal com o nome do publicador | regra local do dono, texto pronto: "Pacote ao publicador <nome> (ou "pacote <nome>"): carregar a skill pacote-publicacao com a biblioteca da empresa e o publicador <slug>" | dono (recomendação: acrescentar) |
 | D-10 | conformidade do pacote histórico | relatório medido (A2-l), não portão; FALHA vira achado ao solicitante | autor (redesenho da r3) |
 | D-11 | vocabulário do protocolo do kit (seção 4.3) | no kit, documentado na SKILL.md; o perfil parametriza só critérios do publicador | dono, pela recomendação (ordem permanente "seguir recomendado sempre", 06/12/2026) |
-| D-16 | caminho de coluna como fonte | não aceito: todo nome com ponto em fonte é tabela; array de coluna só por UNNEST | dono, pela ordem permanente (07/12/2026) |
-| D-15 | gramática de SQL depois da r5 do momento 3 | fechada e conservadora; identidade construída de propósito é HUMANO | dono, pela ordem permanente (07/12/2026) |
-| D-14 | análise de SQL depois da r3 do momento 3 | léxica e única (seção 0), no lugar das expressões regulares | dono, pela ordem permanente (07/12/2026) |
-| D-13 | seguir depois da r7 | tratar os 9 achados no código e no canário e construir; o momento 3 revisa especificação e código juntos | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
 | D-12 | seguir depois da r6 | v7 pontual e r7 Codex; só médio ou baixo na r7: construir com os achados no checklist do momento 3 | dono, pela recomendação (mesma ordem; 07/12/2026: seguir sem perguntar) |
+| D-13 | seguir depois da r7 | tratar os 9 achados no código e no canário e construir; o momento 3 revisa especificação e código juntos | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
+| D-14 | análise de SQL depois da r3 do momento 3 | léxica e única (seção 0), no lugar das expressões regulares | dono, pela ordem permanente (07/12/2026) |
+| D-15 | gramática de SQL depois da r5 do momento 3 | fechada e conservadora; identidade construída de propósito é HUMANO | dono, pela ordem permanente (07/12/2026) |
+| D-16 | caminho de coluna como fonte | não aceito: todo nome com ponto em fonte é tabela; array de coluna só por UNNEST | dono, pela ordem permanente (07/12/2026) |
 
 ## 10. Tratamento das rodadas
 
