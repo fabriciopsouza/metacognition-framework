@@ -101,6 +101,8 @@ def preencher_hash(out):
         for p in grupo:
             if not p.get("historica"):
                 p["sha256"] = h(out, p["script"])
+                if p.get("scripts"):
+                    p["sha256s"] = {f: h(out, s) for f, s in p["scripts"].items()}
     for s in m.get("sabotagens", []):
         for p in s.get("provas", []):
             if not p.get("historica"):
@@ -142,7 +144,8 @@ def falhas(res):
 # ------------------------------------------------------------------ A2: limpo e S1 a S8
 
 res, OUT_LIMPO = ensaio()
-confere(falhas(res) == [], "A2 pacote limpo: nenhuma FALHA", [(x["id"], x["motivo"]) for x in res["regras"] if x["resultado"] != "PASSA"])
+confere(falhas(res) == [] and res["historicas"] == [] and res["pendentes_publicador"] == [], "A2 pacote limpo: nenhuma FALHA, histórica ou pendência",
+        [(x["id"], x["motivo"]) for x in res["regras"] if x["resultado"] != "PASSA"])
 
 
 def col(m, nome):
@@ -246,6 +249,8 @@ def view_sem_prefixo(m):
     m["objeto"]["view"] = "vx_venda_dia_loja"
     for p in m["provas"]["guarda"]:
         p["script"] = p["script"].replace("vw_venda_dia_loja", "vx_venda_dia_loja")
+        p["scripts_intactos"] = [x.replace("vw_venda_dia_loja", "vx_venda_dia_loja") for x in p.get("scripts_intactos", [])]
+    m["orquestracao"]["ordem_sql"] = [x.replace("vw_venda_dia_loja", "vx_venda_dia_loja") for x in m["orquestracao"]["ordem_sql"]]
 
 
 def sem_categoria(m):
@@ -458,6 +463,7 @@ for nome, ger, pol in (("arquivo a mais", dict(LIMPO, **{"extra.txt": "x"}), POL
 # ------------------------------------------------------------------ A3: nomes na skill
 DENY = [l.strip() for l in ler(os.path.join(ROOT, "tools", "sensitive-denylist.txt")).split("\n") if l.strip() and not l.startswith("#")]
 ESTRUTURA = [r"\b(?:rw|td|rf)_[a-z0-9]{2,}", r"\b(?:ft|dm|vw|fn)_[a-z0-9]+_[a-z0-9]+", r"`[\w-]+\.[\w-]+\.[\w-]+`",
+             r"(?<![\w./{-])[a-z][a-z0-9-]{4,}\.[a-z][a-z0-9_]{2,}\.[a-z][a-z0-9_]{2,}(?![\w({])",
              r"[\w.+-]+@[\w-]+\.[\w.]+"]
 
 
@@ -480,7 +486,8 @@ confere(varre(SKILL) == [], "A3 pasta da skill sem nome de cliente, dataset, tab
 confere(varre([a for a in NOVOS if not a.startswith(SKILL)], estrutura=False) == [], "A3 arquivos novos do framework sem nome de cliente",
         varre([a for a in NOVOS if not a.startswith(SKILL)], estrutura=False)[:5])
 palavra = next(x for x in DENY if re.fullmatch(r"[A-Za-z]{4,}", x))
-for cat, plantado in (("empresa (da denylist)", palavra), ("tabela", "ft_" + "algo_teste"), ("dataset", "rf" + "_algo"), ("e-mail", "a" + "@b.com")):
+for cat, plantado in (("empresa (da denylist)", palavra), ("tabela", "ft_" + "algo_teste"), ("dataset", "rf" + "_algo"), ("e-mail", "a" + "@b.com"),
+                      ("projeto.dataset.tabela sem crase", "proj" + "eto-x.dados_y.tabela_z")):
     copia = os.path.join(tempfile.mkdtemp(dir=TMP, prefix="sk-"), "skill")
     shutil.copytree(SKILL, copia, ignore=shutil.ignore_patterns("__pycache__"))
     gravar(os.path.join(copia, "SKILL.md"), ler(os.path.join(copia, "SKILL.md")) + f"\nplantado {plantado}\n")
@@ -654,6 +661,93 @@ jgravar(polm, {"arquivos": {"a.sql": "identico"}})
 q = subprocess.run([sys.executable, "-X", "utf8", KIT, "comparar", "--gerado", OUT_M, "--git", GIT, "--ref", "HEAD", "--politica", polm],
                    capture_output=True, text=True, encoding="utf-8")
 confere(q.returncode == 2 and "Traceback" not in q.stderr, "edge: política malformada dá rc 2", (q.returncode, q.stderr[-200:]))
+
+# rodada 1 do momento 3: um teste por achado
+def rc_cli(*args):
+    return subprocess.run([sys.executable, "-X", "utf8", KIT] + list(args), capture_output=True, text=True, encoding="utf-8").returncode
+
+
+PERFIL_ARQ = os.path.join(BIB, "governanca", "perfil-publicador-exemplo.json")
+confere(rc_cli("verificar", OUT_LIMPO, "--perfil", PERFIL_ARQ) == 0, "Q1-18 pacote limpo: rc 0 pela linha de comando")
+confere(rc_cli("verificar", OUT_LIMPO, "--perfil", PERFIL_ARQ, "--manifesto", os.path.join(FX, "manifesto.json")) == 2,
+        "Q1-01 o verificar não aceita manifesto externo (rc 2)")
+for nome, mut in (("componente com unidade no caminho", lambda m: m["documentos"].update({"docs/D:fora.md": m["documentos"].pop("AVISO.md")})),
+                  ("quebra de linha em campo de comentário", lambda m: m["pacote"].update(versao="v1\nDROP TABLE x")),
+                  ("';' na expressão de coluna", lambda m: col(m, "vdia_cod_loja").update(expr="e.loja; DROP TABLE x")),
+                  ("tipo de coluna inválido", lambda m: col(m, "vdia_cod_loja").update(tipo="STRING; x")),
+                  ("';' na condição da verificação", lambda m: m["conferencia"]["verificacoes"][9].update(condicao="obt = 0; x"))):
+    confere(rc_de(lambda: ensaio(mut_m=mut)) == 2, f"Q1-02/03/04 gerar recusa {nome} (rc 2)")
+
+
+def manifesto_do_pacote(out, mut):
+    cam = os.path.join(out, "manifesto.json")
+    mm = json.loads(ler(cam))
+    mut(mm)
+    jgravar(cam, mm)
+
+
+_, OUT_Q = ensaio()
+manifesto_do_pacote(OUT_Q, lambda mm: mm["documentos"].update({"sql/prd/00_dataset_rf_vendas.prd.sql.md": mm["documentos"]["AVISO.md"]}))
+confere(rc_de(lambda: kit.verificar(OUT_Q, PERFIL)) == 2, "Q1-05 verificar recusa documento com caminho reservado no manifesto do pacote (rc 2)")
+for nome, kw, esperado in (
+        ("Q1-06 réplica com WHERE (TRUE)", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE (TRUE)")}, ["P01"]),
+        ("Q1-06 réplica com CASE de ramo constante", {"mut_m": regra("SELECT\n  {colunas}\n, CASE WHEN FALSE THEN 1 ELSE 0 END AS z\n" + ORIG)}, ["P01"]),
+        ("Q1-07 leitura com vírgula sem espaço", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ",outro.ds.tab AS f WHERE e.loja = f.loja")}, ["P03"]),
+        ("Q1-07 tabela simples desconhecida", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (SELECT loja FROM tabela_solta)")}, ["P03"]),
+        ("Q1-08 prova conjunta sem o hash do script da forma A", {"mut_m_depois": lambda m: m["provas"]["disparo"][0]["sha256s"].pop("A")}, ["P16"]),
+        ("Q1-09 caso repetido entre obrigações", {"mut_m": lambda m: m["sabotagens"][0]["provas"][0].update(caso="carga_chave_repetida")},
+         ["P14", "P18"]),
+        ("Q1-10 código fora do contrato da forma da prova", {"mut_m": lambda m: next(s for s in m["sabotagens"] if s["verificacoes"] == ["V8"])["provas"][0]
+                                                             .update(forma="A", script="sql/dev/03A_conferencia_view.dev.sql")}, ["P18"]),
+        ("Q1-11 guarda sem prova de destino intacto", {"mut_m": lambda m: m["provas"].update(guarda=[x for x in m["provas"]["guarda"] if x["leitor"] != "verdadeiro"])}, ["P17"]),
+        ("Q1-12 onde só com o README", {"mut_m": lambda m: m["produto"]["onde"].pop("ET")}, ["P02"]),
+        ("Q1-12 ordem dos SQL com arquivo que não é SQL do pacote", {"mut_m": lambda m: m["orquestracao"].update(ordem_sql=["README.md"])}, ["P10"])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+# Q1-13: desvio com texto real e data válida, num perfil que admite desvio na regra de orquestração
+P3 = copy.deepcopy(PERFIL)
+P3["versao"] = "3.0"
+next(x for x in P3["regras"] if x["id"] == "P10")["admite_desvio"] = True
+BIB3 = biblioteca("bib3", P3)
+m3 = iniciado(bib=BIB3)
+DEC = "a orquestração fica com a área solicitante nesta versão"
+for nome, desvio, esperado in (("válido", {"regra": "P10", "decisao": DEC, "data": "10/12/2026"}, []),
+                               ("com decisão em branco", {"regra": "P10", "decisao": "   ", "data": "10/12/2026"}, ["P10"]),
+                               ("com data impossível", {"regra": "P10", "decisao": DEC, "data": "31/02/2026"}, ["P10"])):
+    def mut(m, desvio=desvio):
+        m.update(perfil=m3["perfil"], desvios=[desvio])
+        m["orquestracao"]["dag_responsavel"] = ""
+        doc_texto("ET.md", "Tabela e view na camada final.", "Tabela e view na camada final. Desvio: " + DEC + ".")(m)
+    r, _ = ensaio(mut_m=mut, perfil=P3)
+    confere(falhas(r) == esperado, f"Q1-13 desvio {nome} -> {esperado}", falhas(r))
+# Q1-14: seção nova duplicada no lugar de outra
+POL2 = {"arquivos": dict(POL["arquivos"], **{"b.md": {"classe": "secoes", "novas": ["## Novo", "## Outro"], "livres": []}})}
+confere(comparar_com(dict(LIMPO, **{"b.md": "# B\n\n## Um\nx\n\n## Novo\na\n## Outro\nb\n"}), POL2) == [], "Q1-14 comparador: seções novas declaradas passam")
+confere(comparar_com(dict(LIMPO, **{"b.md": "# B\n\n## Um\nx\n\n## Novo\na\n## Novo\nb\n"}), POL2) != [], "Q1-14 comparador: seção nova duplicada no lugar de outra reprova")
+# Q1-16: perfil com seção vazia
+pv = copy.deepcopy(PERFIL)
+pv["nomes"] = {}
+confere(rc_de(lambda: kit.validar_perfil(pv)) == 2, "Q1-16 perfil com nomes vazio: rc 2")
+# Q1-17: o próprio verificar recusa perfil divergente (pacote já gerado)
+confere(rc_de(lambda: kit.verificar(OUT_LIMPO, P2)) == 2, "Q1-17 verificar com o perfil de outra biblioteca: rc 2")
+confere(rc_de(lambda: kit.verificar(OUT_LIMPO, P1b)) == 2, "Q1-17 verificar com o perfil de conteúdo trocado: rc 2")
+_, OUT_S = ensaio()
+manifesto_do_pacote(OUT_S, lambda mm: mm.pop("perfil"))
+confere(rc_de(lambda: kit.verificar(OUT_S, PERFIL)) == 2, "Q1-17 verificar com o manifesto sem perfil: rc 2")
+# Q1-18: planilha adulterada com o JSON correto
+import openpyxl
+_, OUT_X = ensaio()
+xl = os.path.join(OUT_X, "checklist-envio.xlsx")
+wb = openpyxl.load_workbook(xl)
+ws = wb["Roteiro"]
+ws.cell(row=6, column=3).value = "passo sem a ação nem o deu certo"
+wb.save(xl)
+_rx = falhas(kit.verificar(OUT_X, PERFIL))
+confere(_rx == ["P19", "P21"], "Q1-18 planilha adulterada (JSON intacto) reprova; a conformidade gravada fica desatualizada", _rx)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")

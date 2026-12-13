@@ -46,15 +46,83 @@ def ler_json(caminho, oque):
 
 
 def rel_seguro(rel):
-    """Caminho relativo ao pacote: sem absoluto, sem unidade, sem `..` (nada lido ou escrito fora da pasta do pacote)."""
-    if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")) or re.match(r"^[A-Za-z]:", rel) \
+    """Caminho relativo ao pacote: sem absoluto, sem unidade (em nenhum componente), sem `..`."""
+    if not isinstance(rel, str) or not rel or rel.startswith(("/", "\\")) or ":" in rel \
             or any(p in ("", ".", "..") for p in re.split(r"[\\/]", rel)):
         raise ErroUso(f"caminho fora do pacote ou inválido: {rel!r}")
     return rel
 
 
+def dentro(raiz, rel):
+    """Caminho do arquivo, conferido pelo caminho resolvido (link e junção inclusos) contra a raiz resolvida."""
+    cam = os.path.join(raiz, *rel_seguro(rel).replace("\\", "/").split("/"))
+    r, c = os.path.realpath(raiz), os.path.realpath(cam)
+    if os.path.commonpath([os.path.normcase(r), os.path.normcase(c)]) != os.path.normcase(r):
+        raise ErroUso(f"caminho resolve fora do pacote: {rel!r}")
+    return cam
+
+
 IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}$")
 PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$")
+
+
+TIPOS_COLUNA = {"STRING", "INT64", "NUMERIC", "BIGNUMERIC", "FLOAT64", "BOOL", "DATE", "DATETIME", "TIMESTAMP", "TIME", "BYTES",
+                "JSON", "GEOGRAPHY"}
+TIPOS_VERIF = {"chave_unica", "grao_nao_nulo", "cobertura", "descricao", "rotulos", "linha_a_linha", "chave_declarada",
+               "origens_da_view", "sql"}
+CAMPOS_LINHA = [("pacote", "versao"), ("pacote", "codigo_projeto"), ("pacote", "nome_projeto"), ("carga", "nota"),
+                ("carga", "acao_se_falha"), ("prerequisito", "acao_se_diferente")]
+
+
+def sem_ponto_e_virgula(x):
+    return ";" not in re.sub(r"'(?:[^'\\]|\\.)*'", "", str(x))
+
+
+def validar_manifesto(m):
+    """Tudo o que entra cru no SQL ou no caminho de arquivo, conferido antes de gerar, medir ou verificar."""
+    validar_identificadores(m)
+    ruins = []
+    for sec, campo in CAMPOS_LINHA:
+        v = (m.get(sec) or {}).get(campo)
+        if v is not None and re.search(r"[\r\n]", str(v)):
+            ruins.append(f"{sec}.{campo} com quebra de linha (entra em comentário SQL)")
+    for amb, a in m["ambientes"].items():
+        if re.search(r"[\r\n]", str(a.get("nota_origem", ""))):
+            ruins.append(f"ambientes.{amb}.nota_origem com quebra de linha")
+    for k in m["colunas"]:
+        if str(k.get("tipo", "")).upper() not in TIPOS_COLUNA:
+            ruins.append(f"coluna {k.get('nome')}: tipo {k.get('tipo')!r}")
+        if not sem_ponto_e_virgula(k.get("expr", "")):
+            ruins.append(f"coluna {k.get('nome')}: expressão com ';'")
+    conf = m["conferencia"]
+    for v in conf["verificacoes"]:
+        if not re.fullmatch(r"[A-Z][A-Za-z0-9]{0,9}", str(v.get("codigo", ""))) or v.get("codigo") in ("F1", "COB"):
+            ruins.append(f"código de verificação {v.get('codigo')!r}")
+        if v.get("tipo") not in TIPOS_VERIF:
+            ruins.append(f"verificação {v.get('codigo')}: tipo {v.get('tipo')!r}")
+        if v.get("modo") not in ("bloqueia", "informa"):
+            ruins.append(f"verificação {v.get('codigo')}: modo tem de ser 'bloqueia' ou 'informa'")
+        for campo in ("obtido", "condicao", "ref_chaves", "ref_tabela"):
+            if campo in v and not sem_ponto_e_virgula(v[campo]):
+                ruins.append(f"verificação {v.get('codigo')}: {campo} com ';'")
+        if "ref_tabela" in v and not IDENT_SQL.match(str(v["ref_tabela"])):
+            ruins.append(f"verificação {v.get('codigo')}: ref_tabela")
+    for campo in ("regra_sql", "chaves_origem_sql", "impressao_sql"):
+        if not sem_ponto_e_virgula(m.get(campo, "")):
+            ruins.append(f"{campo} com ';' (uma instrução só)")
+    if not sem_ponto_e_virgula(conf.get("ctes", "")):
+        ruins.append("conferencia.ctes com ';'")
+    reservados = {"manifesto.json", "checklist-envio.json", "checklist-envio.xlsx", "DE-PARA-TD-RF.md", "DE-PARA-TD-RF.csv"}
+    for rel in m.get("documentos", {}):
+        try:
+            rel_seguro(rel)
+        except ErroUso as e:
+            ruins.append(str(e))
+            continue
+        if not rel.lower().endswith(".md") or rel in reservados or rel.lower().startswith(("sql/", "carga/", "evidencias/")):
+            ruins.append(f"documento {rel!r}: tem de ser .md fora de sql/, carga/ e evidencias/ e sem nome reservado")
+    if ruins:
+        raise ErroUso("manifesto inválido: " + "; ".join(ruins[:5]))
 
 
 def validar_identificadores(m):
@@ -126,6 +194,8 @@ class Ctx:
         self.publicador = perfil["publicador"]["nome"]
         p = m["pacote"]
         self.codigo, self.versao, self.marca = p["codigo"], p["versao"], p["marca"]
+        # no LIKE o `_` é curinga: escapado, a guarda reconhece só a marca exata
+        self.marca_like = self.marca.replace("_", "\\\\_")
         self.ds = m["dataset"]["nome"]
         o = m["objeto"]
         self.view, self.tab, self.chave, self.pfx = o.get("view"), o.get("tabela"), o["chave"], o["prefixo"]
@@ -156,7 +226,7 @@ class Ctx:
     def trava(self, nome):
         return f"""IF EXISTS (SELECT 1 FROM `{self.proj}.{self.ds}.INFORMATION_SCHEMA.TABLES` WHERE table_name = '{nome}')
    AND NOT EXISTS (SELECT 1 FROM `{self.proj}.{self.ds}.INFORMATION_SCHEMA.TABLE_OPTIONS`
-                   WHERE table_name = '{nome}' AND option_name = 'description' AND option_value LIKE '%{self.marca}%') THEN
+                   WHERE table_name = '{nome}' AND option_name = 'description' AND option_value LIKE '%{self.marca_like}%') THEN
   RAISE USING MESSAGE = 'ABORTA: {nome} existe sem a marca {self.marca}; objeto alheio, nada foi alterado';
 END IF;
 """
@@ -165,7 +235,7 @@ END IF;
         sch = self.esquema_regiao()
         return f"""IF EXISTS (SELECT 1 FROM {sch}.SCHEMATA WHERE schema_name = '{self.ds}')
    AND NOT EXISTS (SELECT 1 FROM {sch}.SCHEMATA_OPTIONS
-                   WHERE schema_name = '{self.ds}' AND option_name = 'description' AND option_value LIKE '%{self.marca}%') THEN
+                   WHERE schema_name = '{self.ds}' AND option_name = 'description' AND option_value LIKE '%{self.marca_like}%') THEN
   RAISE USING MESSAGE = 'ABORTA: dataset {self.ds} existe sem a marca {self.marca}; dataset alheio, nada foi alterado';
 END IF;
 """
@@ -650,22 +720,15 @@ def gerar(manifesto, saida, perfil):
     if os.path.isdir(saida) and os.listdir(saida):
         raise ErroUso(f"saída não vazia: {saida} (o kit não sobrescreve)")
     try:
-        validar_identificadores(m)
-        for rel in m.get("documentos", {}):
-            if not rel_seguro(rel).lower().endswith(".md"):
-                raise ErroUso(f"documento tem de ser .md: {rel}")
-        for v in m["conferencia"]["verificacoes"]:
-            if v.get("modo") not in ("bloqueia", "informa"):
-                raise ErroUso(f"verificação {v.get('codigo')}: modo tem de ser 'bloqueia' ou 'informa'")
-        trechos = [m["regra_sql"], m["chaves_origem_sql"], m["impressao_sql"], m["conferencia"]["ctes"]] + \
-                  [v.get("obtido", "") for v in m["conferencia"]["verificacoes"]]
-        if any(";" in re.sub(r"'(?:[^'\\]|\\.)*'", "", x) for x in trechos):
-            raise ErroUso("trecho SQL do manifesto com ';' (uma instrução só, sem instrução extra)")
+        validar_manifesto(m)
         arqs = arquivos_do_pacote(m, perfil)
     except KeyError as e:
         raise ErroUso(f"manifesto ou perfil sem o campo {e}")
+    os.makedirs(saida, exist_ok=True)
     for rel, txt in arqs.items():
         cam = os.path.join(saida, *rel_seguro(rel).split("/"))
+        os.makedirs(os.path.dirname(cam), exist_ok=True)
+        cam = dentro(saida, rel)
         os.makedirs(os.path.dirname(cam), exist_ok=True)
         with open(cam, "w", encoding="utf-8", newline="") as fh:
             fh.write(txt)
@@ -686,6 +749,10 @@ def gerar(manifesto, saida, perfil):
 # ---------------------------------------------------------------- medir
 
 def medir_sql(m, amb="prd"):
+    try:
+        validar_manifesto(m)
+    except KeyError as e:
+        raise ErroUso(f"manifesto sem o campo {e}")
     a = m["ambientes"][amb]
     src = a["origem"]
     proj_ds = src
@@ -770,12 +837,14 @@ def comparar(gerado, repo, ref, politica):
                 achados.append(f"{nome}: difere além das trocas declaradas")
         elif classe == "secoes":
             a, b = secoes_md(orig.decode("utf-8")), secoes_md(novo.decode("utf-8"))
+            from collections import Counter
             novas, livres = set(regra.get("novas", [])), set(regra.get("livres", []))
             if any(t in novas for t, _ in a):
                 achados.append(f"{nome}: seção declarada nova já existe no original")
             b_comuns = [(t, x) for t, x in b if t not in novas]
-            if [t for t, _ in a] != [t for t, _ in b_comuns] or len(b) - len(b_comuns) != len(novas):
-                achados.append(f"{nome}: títulos de seção diferentes dos declarados")
+            if [t for t, _ in a] != [t for t, _ in b_comuns] or \
+                    Counter(t for t, _ in b if t in novas) != Counter(regra.get("novas", [])):
+                achados.append(f"{nome}: títulos de seção diferentes dos declarados (cada seção nova exatamente uma vez)")
             else:
                 for (t, x), (_t, y) in zip(a, b_comuns):
                     if x != y and t not in livres:
@@ -822,7 +891,6 @@ def main(argv=None):
     md.add_argument("--ambiente", default="prd")
     v = sp.add_parser("verificar")
     v.add_argument("pacote")
-    v.add_argument("--manifesto")
     v.add_argument("--perfil")
     v.add_argument("--biblioteca")
     v.add_argument("--publicador")
@@ -854,7 +922,7 @@ def main(argv=None):
             return 0
         if a.cmd == "verificar":
             cam, perfil = carregar_perfil(a)
-            res = verificar(a.pacote, perfil, a.manifesto, a.gravar_et)
+            res = verificar(a.pacote, perfil, a.gravar_et)
             res["perfil"] = cam
             print(json.dumps(res, ensure_ascii=False, indent=1))
             return 1 if res["falhas"] or res["historicas"] else 0
@@ -887,7 +955,25 @@ EXIGE = {  # seções do perfil que cada verificador lê
 }
 
 
+CAMPOS_PERFIL = {
+    "pk_sufixo": [("nomes", "sufixo_chave", str)],
+    "indicador_bool": [("nomes", "marcador_indicador", str), ("nomes", "tipo_indicador", str)],
+    "nomes_padrao": [("nomes", "tipos", list), ("nomes", "qualificadores", list), ("nomes", "prefixo_max", int), ("nomes", "sufixo_chave", str)],
+    "view_prefixo": [("nomes", "prefixo_view", str)],
+    "descricao_colunas": [("descricao", "min_caracteres", int)],
+    "rotulos": [("rotulos", "obrigatorios", list), ("rotulos", "com_traco", list), ("rotulos", "de_cadastro", list), ("rotulos", "fonte", str)],
+    "origens_permitidas": [("origens", "proibidos", list)],
+    "sem_decisao_do_publicador": [("comunicacao", "frases_proibidas", list)],
+    "email_codigo": [("comunicacao", "email", dict)],
+    "contrato_codigos": [("conferencia", "categorias_obrigatorias", list)],
+    "frescor": [("frescor", "niveis", list)],
+    "molde_secoes": [("molde", "et", dict), ("molde", "ef", dict)],
+}
+
+
 def validar_perfil(perfil):
+    if not isinstance(perfil, dict) or not isinstance(perfil.get("publicador"), dict) or not isinstance(perfil.get("plataforma"), dict):
+        raise ErroUso("perfil inválido: publicador e plataforma têm de ser objetos")
     erros = []
     if not perfil.get("versao"):
         erros.append("sem versao")
@@ -918,6 +1004,9 @@ def validar_perfil(perfil):
             for sec in EXIGE.get(nome, []):
                 if not isinstance(perfil.get(sec), dict):
                     erros.append(f"regra {r['id']}: verificador {nome} exige a seção {sec!r} do perfil")
+            for sec, campo, tipo in CAMPOS_PERFIL.get(nome, []):
+                if not isinstance((perfil.get(sec) or {}).get(campo) if isinstance(perfil.get(sec), dict) else None, tipo):
+                    erros.append(f"regra {r['id']}: verificador {nome} exige {sec}.{campo} ({tipo.__name__})")
             usados.add(nome)
     faltam = [p for p in PISO if p not in usados]
     if faltam:
@@ -930,14 +1019,20 @@ def validar_perfil(perfil):
 # ---------------------------------------------------------------- verificar: apoio
 
 class Pacote:
-    def __init__(self, raiz, perfil, manifesto=None):
+    def __init__(self, raiz, perfil):
         self.raiz, self.perfil = raiz, perfil
-        self.m = ler_json(manifesto or os.path.join(raiz, "manifesto.json"), "manifesto")
+        if not os.path.isdir(raiz):
+            raise ErroUso(f"pacote não encontrado: {raiz}")
+        self.m = ler_json(os.path.join(raiz, "manifesto.json"), "manifesto do pacote")
+        try:
+            validar_manifesto(self.m)
+        except KeyError as e:
+            raise ErroUso(f"manifesto do pacote sem o campo {e}")
         self.pub = perfil["publicador"]["nome"]
         self.historicas = set()
 
     def caminho(self, rel):
-        return os.path.join(self.raiz, *rel_seguro(rel).replace("\\", "/").split("/"))
+        return dentro(self.raiz, rel)
 
     def existe(self, rel):
         return os.path.isfile(self.caminho(rel))
@@ -989,14 +1084,27 @@ def ler_prova(p, prova, leitores):
         return None, str(e)
     if prova["leitor"] not in leitores:
         return None, f"leitor {prova['leitor']!r} fora da matriz da obrigação ({', '.join(sorted(leitores))})"
-    if not prova.get("script") or not p.existe(prova["script"]):
-        return None, f"script da prova ausente: {prova.get('script')}"
+    scripts = {"": prova.get("script")}
+    scripts.update(prova.get("scripts") or {})
+    hashes = {"": prova.get("sha256")}
+    hashes.update(prova.get("sha256s") or {})
+    for chave_s, scr in scripts.items():
+        if not scr:
+            if chave_s == "":
+                return None, "prova sem script"
+            continue
+        try:
+            existe = p.existe(scr)
+        except ErroUso as e:
+            return None, str(e)
+        if not existe:
+            return None, f"script da prova ausente: {scr}"
+        if prova.get("historica") is not True and hashes.get(chave_s) != sha256_arquivo(p.caminho(scr)):
+            return None, f"hash do script diferente do executado (ou ausente): {scr}"
     if prova.get("historica") is True:
         if not str((p.m.get("pacote") or {}).get("historico_de", "")).strip():
             return None, "prova histórica sem pacote.historico_de (só pacote anterior ao kit, regerado para prova)"
         p.historicas.add(prova.get("caso") or prova["chave"])
-    elif prova.get("sha256") != sha256_arquivo(p.caminho(prova["script"])):
-        return None, f"hash do script diferente do executado (ou ausente): {prova['script']}"
     if not p.existe(prova["arquivo"]):
         return None, f"arquivo de evidência ausente: {prova['arquivo']}"
     try:
@@ -1039,14 +1147,26 @@ def script_admissivel(prova, aceitos):
     return norm_script(prova.get("script", "")) in {norm_script(x) for x in aceitos}
 
 
-def chave_unica_de_prova(p, todas):
-    """A mesma chave de arquivo não prova dois casos."""
-    vistos, rep = {}, []
-    for caso, pr in todas:
-        k = (pr.get("arquivo"), pr.get("chave"))
-        if k in vistos and vistos[k] != caso:
-            rep.append(f"{k[1]} prova {vistos[k]} e {caso}")
-        vistos.setdefault(k, caso)
+def chave_unica_de_prova(p, grupo):
+    """Caso único no pacote inteiro; a mesma chave de arquivo não prova dois casos de carga, disparo ou guarda (uma execução
+    de sabotagem pode reprovar vários códigos e por isso pode servir a mais de uma sabotagem). Reporta só o que envolve o
+    grupo pedido ('carga', 'disparo', 'guarda' ou 'sabotagens')."""
+    entradas = [(g, pr) for g, lst in (p.m.get("provas") or {}).items() for pr in lst if isinstance(pr, dict)]
+    entradas += [("sabotagens", pr) for s in p.m.get("sabotagens", []) for pr in s.get("provas", []) if isinstance(pr, dict)]
+    rep = []
+    nomes = [pr.get("caso") for _g, pr in entradas]
+    for g, pr in entradas:
+        c = pr.get("caso")
+        if g == grupo and (not c or nomes.count(c) > 1):
+            rep.append(f"caso repetido ou sem nome: {c}")
+    vistos = {}
+    for g, pr in entradas:
+        if g == "sabotagens":
+            continue
+        k = (norm_script(str(pr.get("arquivo", "")).replace("\\", "/")), pr.get("chave"))
+        if k in vistos and vistos[k][1] != pr.get("caso") and grupo in (g, vistos[k][0]):
+            rep.append(f"{k[1]} prova {vistos[k][1]} e {pr.get('caso')}")
+        vistos.setdefault(k, (g, pr.get("caso")))
     return rep
 
 
@@ -1084,8 +1204,8 @@ def v_produto_declarado(p, r):
         rel = p.doc(papel)
         if not rel or not p.existe(rel) or titulo not in p.ler(rel).split("\n"):
             return "FALHA", f"seção {titulo!r} ausente em {papel}"
-    if not pr.get("onde"):
-        return "FALHA", "produto sem 'onde' (seção da ET e do README)"
+    if set((pr.get("onde") or {})) != {"ET", "README"}:
+        return "FALHA", "produto.onde tem de apontar a seção da ET e a do README"
     return "PASSA", ""
 
 
@@ -1094,13 +1214,16 @@ def v_sem_replica(p, r):
     exc = pr.get("excecao_replica")
     if exc:
         et = p.doc("ET")
-        ok = (exc.get("motivo") and exc.get("decisao") and re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(exc.get("data", "")))
-              and et and p.existe(et) and exc["motivo"] in sem_conformidade(p.ler(et)))
+        ok = (isinstance(exc, dict) and texto_real(exc.get("motivo")) and texto_real(exc.get("decisao"), 3)
+              and data_valida(exc.get("data")) and et and p.existe(et) and exc["motivo"].strip() in sem_conformidade(p.ler(et)))
         return ("PASSA", "exceção decidida pelo solicitante") if ok else ("FALHA", "exceção sem motivo, decisão, data ou registro na ET")
     if not str(pr.get("regra", "")).strip():
         return "FALHA", "produto sem regra"
     sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", p.m["regra_sql"], flags=re.S)
     sql = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", sql)
+    for _ in range(5):  # (TRUE), ((1 = 1)) ... viram TRUE e 1 = 1
+        sql = re.sub(r"\(\s*(TRUE|FALSE|\d+|''|(\d+|'[^']*')\s*=\s*\2)\s*\)", r" \1 ", sql, flags=re.I)
+    sql = re.sub(r"\bCASE\s+WHEN\s+(?:TRUE|FALSE|(\d+|'[^']*')\s*=\s*\1)\s+THEN\b", " ", sql, flags=re.I)
     sql = NEUTRO_E.sub("WHERE ", sql)
     for n in NEUTRO:
         sql = n.sub(" ", sql)
@@ -1135,11 +1258,17 @@ def referencias_leitura(texto):
                 ruins.append(tok)
             else:
                 refs.add(tok)
-    for m in re.finditer(r"(?:\b(?:FROM|JOIN)|,)\s+([A-Za-z_][\w-]*(?:\.[\w-]+){1,3})\b(?!\s*\()", texto, re.I):
+    for m in re.finditer(r"(?:\b(?:FROM|JOIN)|,)\s*([A-Za-z_][\w-]*(?:\.[\w-]+){1,3})\b(?!\s*\()", texto, re.I):
         tok = m.group(1)
         if tok.split(".")[0].lower() in apelidos:
             continue
         refs.add(tok)
+    ctes = {a.lower() for a in re.findall(r"\b(\w+)\s+AS\s*\(", texto, re.I)}
+    ctes |= {a.lower() for a in re.findall(r"\bTEMP(?:ORARY)?\s+TABLE\s+(\w+)", texto, re.I)}
+    for m in re.finditer(r"\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)\b(?!\s*[.(])", texto, re.I):
+        nome = m.group(1).lower()
+        if nome not in ctes and nome not in ("unnest",):
+            ruins.append(m.group(1))
     return refs, ruins
 
 
@@ -1331,8 +1460,17 @@ def v_orquestracao(p, r):
     if falta:
         return "FALHA", "orquestração sem " + ", ".join(falta)
     ordem = o.get("ordem_sql") or []
-    if not ordem or any(not p.existe(x) for x in ordem):
-        return "FALHA", "ordem dos SQL vazia ou com arquivo inexistente"
+    gerados = {k for k in arquivos_do_pacote(p.m, p.perfil) if k.endswith(".sql")}
+    if not ordem or any(x not in gerados for x in ordem):
+        return "FALHA", "ordem dos SQL vazia ou com arquivo que o pacote não gera"
+    c = p.ctx("prd")
+    essenciais = [f"sql/prd/00_dataset_{c.ds}.prd.sql", f"sql/prd/02_{c.cnf}.prd.sql"]
+    essenciais += [f"sql/prd/01A_{c.view}.prd.sql", "sql/prd/03A_conferencia_view.prd.sql"] if "A" in c.formas else []
+    essenciais += [f"sql/prd/01B_{c.tab}.prd.sql", "carga/prd_forma_B/01_carga.prd.sql",
+                   "sql/prd/03B_conferencia_tabela.prd.sql"] if "B" in c.formas else []
+    falta = [x for x in essenciais if x not in ordem]
+    if falta:
+        return "FALHA", "ordem dos SQL sem: " + ", ".join(falta)
     temp = {t.get("origem"): t for t in o.get("tempestividade", [])}
     for org in p.m["origens"]:
         t = temp.get(org["tabela"])
@@ -1436,9 +1574,11 @@ def v_carga_assert(p, r):
                any(a.count("EXCEPT DISTINCT") >= 2 and "NOT EXISTS" in a for a in asserts)]
         if not all(tem):
             return "FALHA", f"{rel}: falta ASSERT de destino não vazio, chave única e não nula ou conjunto de chaves"
-    chs = p.m["chaves_origem_sql"]
-    if "{origem}." not in chs or p.m["dataset"]["nome"] in chs or (p.m["objeto"].get("tabela") or "\0") in chs:
-        return "FALHA", "chaves_origem_sql não lê a origem (ou lê o destino): o ASSERT do conjunto de chaves seria tautológico"
+    c = p.ctx("prd")
+    refs, ruins = referencias_leitura(sub(p.m["chaves_origem_sql"], origem=c.src))
+    origens = {f"{c.src}.{o['tabela']}" for o in p.m["origens"]}
+    if ruins or not refs or not refs <= origens:
+        return "FALHA", "chaves_origem_sql não lê só a origem: o ASSERT do conjunto de chaves seria tautológico"
     provas = (p.m.get("provas") or {}).get("carga", [])
     casos = CASOS_CARGA
     ok = set()
@@ -1452,7 +1592,7 @@ def v_carga_assert(p, r):
         if caso in casos and pr.get("leitor") == "erro_aborta" and prova_aborta(val, "erro_aborta") \
                 and any(x in str(val.get("erro", "")) for x in casos[caso]):
             ok.add(caso)
-    rep = chave_unica_de_prova(p, [(pr.get("caso"), pr) for pr in provas])
+    rep = chave_unica_de_prova(p, "carga")
     if rep:
         return "FALHA", "prova reutilizada: " + rep[0]
     if ok != set(casos):
@@ -1536,7 +1676,7 @@ def v_disparo(p, r):
             if "IS DISTINCT FROM" not in t or not re.search(r"= 'COB' AND \w+ = 'PASSA'\) = 1 AND COUNTIF\(\w+ = 'FALHA'\) = 0", t):
                 return "FALHA", f"{rel}: aprovação sem COB e sem FALHA, ou sem o ramo da impressão"
     provas = (p.m.get("provas") or {}).get("disparo", [])
-    rep = chave_unica_de_prova(p, [(pr.get("caso"), pr) for pr in provas])
+    rep = chave_unica_de_prova(p, "disparo")
     if rep:
         return "FALHA", "prova do disparo reutilizada: " + rep[0]
     for forma in p.m["formas"]:
@@ -1588,7 +1728,7 @@ def v_guarda_objeto(p, r):
     if not p.existe(p0) or "BASE TABLE" not in p.ler(p0):
         return "FALHA", "P0 ausente ou sem BASE TABLE"
     provados, intactos = set(), set()
-    rep = chave_unica_de_prova(p, [(pr.get("caso"), pr) for pr in (p.m.get("provas") or {}).get("guarda", [])])
+    rep = chave_unica_de_prova(p, "guarda")
     if rep:
         return "FALHA", "prova de guarda reutilizada: " + rep[0]
     for pr in (p.m.get("provas") or {}).get("guarda", []):
@@ -1597,16 +1737,28 @@ def v_guarda_objeto(p, r):
             return "FALHA", erro
         if not prova_aborta(val, pr["leitor"]):
             return "FALHA", f"prova de guarda sem ABORTA ou sem intacto: {pr.get('caso')}"
-        (intactos if pr["leitor"] == "verdadeiro" else provados).add(norm_script(pr["script"]))
+        alvos = [pr["script"]] + list(pr.get("scripts_intactos") or [])
+        if pr["leitor"] == "verdadeiro":
+            intactos |= {norm_script(x) for x in alvos}
+        else:
+            provados.add(norm_script(pr["script"]))
+            if pr["leitor"] == "erro_aborta":  # o objeto já traz tabela_intacta
+                intactos.add(norm_script(pr["script"]))
     if intactos - provados:
         return "FALHA", "prova de intacto sem a prova ABORTA do mesmo script"
     falta = sorted(rel for k, rel in alteram.items() if k not in provados)
     if falta:
         return "FALHA", "script sem prova de guarda contra objeto alheio: " + ", ".join(falta)
+    falta = sorted(rel for k, rel in alteram.items() if k not in intactos)
+    if falta:
+        return "FALHA", "script sem prova de destino intacto depois do ABORTA: " + ", ".join(falta)
     return "PASSA", ""
 
 
 def v_sabotagem_por_verificacao(p, r):
+    rep = chave_unica_de_prova(p, "sabotagens")
+    if rep:
+        return "FALHA", rep[0]
     exigidos = {v["codigo"] for v in p.m["conferencia"]["verificacoes"] if v["modo"] == "bloqueia"} | {"F1", "COB"}
     cobertos, todas = set(), []
     for s in p.m.get("sabotagens", []):
@@ -1620,8 +1772,11 @@ def v_sabotagem_por_verificacao(p, r):
             val, erro = ler_prova(p, pr, {"lista_codigos", "mapa_status"})
             if erro:
                 return "FALHA", erro
+            formas_v = {v["codigo"]: v["formas"] for v in p.m["conferencia"]["verificacoes"]}
             for cod in s.get("verificacoes", []):
-                if prova_reprova(val, pr["leitor"], cod):
+                no_contrato = cod == "COB" or cod in p.m["conferencia"]["contrato"].get(forma, [])
+                da_forma = cod in ("F1", "COB") or forma in formas_v.get(cod, [])
+                if no_contrato and da_forma and prova_reprova(val, pr["leitor"], cod):
                     cobertos.add(cod)
     falta = sorted(exigidos - cobertos)
     if falta:
@@ -1763,6 +1918,19 @@ VERIFICADORES = {
 }
 
 
+def data_valida(s):
+    from datetime import datetime
+    try:
+        datetime.strptime(str(s), "%d/%m/%Y")
+        return True
+    except ValueError:
+        return False
+
+
+def texto_real(s, minimo=10):
+    return isinstance(s, str) and len(s.strip()) >= minimo
+
+
 def avaliar_regra(p, r, conformidade=None):
     estados, motivos = [], []
     p.historicas = set()
@@ -1793,8 +1961,8 @@ def avaliar_regra(p, r, conformidade=None):
         for d in p.m.get("desvios", []):
             if d.get("regra") == r["id"]:
                 et = p.doc("ET")
-                ok = (r.get("admite_desvio") and d.get("decisao") and re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(d.get("data", "")))
-                      and et and p.existe(et) and d["decisao"] in sem_conformidade(p.ler(et)))
+                ok = (r.get("admite_desvio") is True and texto_real(d.get("decisao")) and data_valida(d.get("data"))
+                      and et and p.existe(et) and d["decisao"].strip() in sem_conformidade(p.ler(et)))
                 if ok:
                     res = "PASSA_COM_DESVIO"
                     motivos.append(f"desvio decidido em {d['data']}")
@@ -1819,9 +1987,9 @@ def hash_perfil(perfil):
     return hashlib.sha256(json.dumps(perfil, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def verificar(pacote, perfil, manifesto=None, gravar_et=False):
+def verificar(pacote, perfil, gravar_et=False):
     validar_perfil(perfil)
-    p = Pacote(pacote, perfil, manifesto)
+    p = Pacote(pacote, perfil)
     conferir_perfil_em_uso(p.m, perfil)
     tem_molde = [r for r in perfil["regras"] if any(v["nome"] == "molde_secoes" for v in r["verificadores"])]
     outras = [avaliar_regra(p, r) for r in perfil["regras"] if r not in tem_molde]
@@ -1834,7 +2002,7 @@ def verificar(pacote, perfil, manifesto=None, gravar_et=False):
         i0, i1 = t.find(CONF_INI), t.find(CONF_FIM)
         if i0 < 0 or i1 < 0:
             raise ErroUso("ET sem o bloco de conformidade")
-        with open(p.caminho(et), "w", encoding="utf-8", newline="") as fh:
+        with open(p.caminho(et), "w", encoding="utf-8", newline="") as fh:  # caminho() confere a contenção
             fh.write(t[:i0 + len(CONF_INI)] + "\n" + conf + t[i1:])
     res = {r["id"]: x for r in perfil["regras"] for x in outras if x["id"] == r["id"]}
     for r in tem_molde:

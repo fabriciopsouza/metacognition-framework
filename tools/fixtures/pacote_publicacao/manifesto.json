@@ -375,10 +375,12 @@
   "ordem_sql": [
    "sql/00_pre_requisitos_acesso.sql",
    "sql/prd/00_dataset_rf_vendas.prd.sql",
+   "sql/prd/01A_vw_venda_dia_loja.prd.sql",
    "sql/prd/01B_ft_venda_dia_loja.prd.sql",
    "sql/prd/02_ft_venda_dia_conferencia.prd.sql",
    "carga/prd_forma_B/01_carga.prd.sql",
-   "sql/prd/03B_conferencia_tabela.prd.sql"
+   "sql/prd/03B_conferencia_tabela.prd.sql",
+   "sql/prd/03A_conferencia_view.prd.sql"
   ],
   "tempestividade": [
    {
@@ -594,7 +596,15 @@
     "script": "carga/dev_forma_B/01_carga.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_intacto",
-    "leitor": "verdadeiro"
+    "leitor": "verdadeiro",
+    "scripts_intactos": [
+     "sql/dev/00_dataset_rf_vendas.dev.sql",
+     "sql/dev/01A_vw_venda_dia_loja.dev.sql",
+     "sql/dev/01B_ft_venda_dia_loja.dev.sql",
+     "sql/dev/02_ft_venda_dia_conferencia.dev.sql",
+     "sql/dev/03A_conferencia_view.dev.sql",
+     "sql/dev/03B_conferencia_tabela.dev.sql"
+    ]
    }
   ]
  },
