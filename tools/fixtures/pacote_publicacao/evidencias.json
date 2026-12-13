@@ -54,7 +54,6 @@
   "erro": "ABORTA: origem vazia; carga desfeita",
   "tabela_intacta": true
  },
- "g_intacto": true,
  "d_0": {
   "A": "AGUARDAR",
   "B": "AGUARDAR"
@@ -83,11 +82,32 @@
   "A": "CONFERIR",
   "B": "CARREGAR"
  },
- "g_0": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
- "g_1": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
- "g_2": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
- "g_3": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
- "g_4": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
- "g_5": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
- "g_6": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado"
+ "g_0": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ },
+ "g_1": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ },
+ "g_2": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ },
+ "g_3": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ },
+ "g_4": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ },
+ "g_5": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ },
+ "g_6": {
+  "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
+  "tabela_intacta": true
+ }
 }

@@ -463,7 +463,7 @@ for nome, ger, pol in (("arquivo a mais", dict(LIMPO, **{"extra.txt": "x"}), POL
 # ------------------------------------------------------------------ A3: nomes na skill
 DENY = [l.strip() for l in ler(os.path.join(ROOT, "tools", "sensitive-denylist.txt")).split("\n") if l.strip() and not l.startswith("#")]
 ESTRUTURA = [r"\b(?:rw|td|rf)_[a-z0-9]{2,}", r"\b(?:ft|dm|vw|fn)_[a-z0-9]+_[a-z0-9]+", r"`[\w-]+\.[\w-]+\.[\w-]+`",
-             r"(?<![\w./{-])[a-z][a-z0-9-]{4,}\.[a-z][a-z0-9_]{2,}\.[a-z][a-z0-9_]{2,}(?![\w({])",
+             r"(?<![\w./{-])[a-z][a-z0-9]*-[a-z0-9-]+\.[a-z_][a-z0-9_]*\.[a-z_][a-z0-9_]*(?![\w({])",
              r"[\w.+-]+@[\w-]+\.[\w.]+"]
 
 
@@ -487,7 +487,7 @@ confere(varre([a for a in NOVOS if not a.startswith(SKILL)], estrutura=False) ==
         varre([a for a in NOVOS if not a.startswith(SKILL)], estrutura=False)[:5])
 palavra = next(x for x in DENY if re.fullmatch(r"[A-Za-z]{4,}", x))
 for cat, plantado in (("empresa (da denylist)", palavra), ("tabela", "ft_" + "algo_teste"), ("dataset", "rf" + "_algo"), ("e-mail", "a" + "@b.com"),
-                      ("projeto.dataset.tabela sem crase", "proj" + "eto-x.dados_y.tabela_z")):
+                      ("projeto.dataset.tabela sem crase", "proj" + "eto-x.dados_y.tabela_z"), ("nome curto sem crase", "proj" + "eto-x.ds.tb")):
     copia = os.path.join(tempfile.mkdtemp(dir=TMP, prefix="sk-"), "skill")
     shutil.copytree(SKILL, copia, ignore=shutil.ignore_patterns("__pycache__"))
     gravar(os.path.join(copia, "SKILL.md"), ler(os.path.join(copia, "SKILL.md")) + f"\nplantado {plantado}\n")
@@ -580,8 +580,7 @@ def disparo_reusado(m):
 
 def guarda_reusada(m):
     for p in m["provas"]["guarda"]:
-        if p["leitor"] == "texto_aborta":
-            p["chave"] = "g_0"
+        p["chave"] = "g_0"
 
 
 def disparo_so_script_b(m):
@@ -699,7 +698,7 @@ for nome, kw, esperado in (
          ["P14", "P18"]),
         ("Q1-10 código fora do contrato da forma da prova", {"mut_m": lambda m: next(s for s in m["sabotagens"] if s["verificacoes"] == ["V8"])["provas"][0]
                                                              .update(forma="A", script="sql/dev/03A_conferencia_view.dev.sql")}, ["P18"]),
-        ("Q1-11 guarda sem prova de destino intacto", {"mut_m": lambda m: m["provas"].update(guarda=[x for x in m["provas"]["guarda"] if x["leitor"] != "verdadeiro"])}, ["P17"]),
+        ("Q1-11 guarda sem prova de destino intacto", {"mut_m": lambda m: m["provas"]["guarda"][2].update(chave="s_v1", leitor="texto_aborta")}, ["P17"]),
         ("Q1-12 onde só com o README", {"mut_m": lambda m: m["produto"]["onde"].pop("ET")}, ["P02"]),
         ("Q1-12 ordem dos SQL com arquivo que não é SQL do pacote", {"mut_m": lambda m: m["orquestracao"].update(ordem_sql=["README.md"])}, ["P10"])):
     try:
@@ -768,6 +767,72 @@ for nome, mut in (("carimbo com instrução", lambda m: m["origens"][0].update(c
     mm = copy.deepcopy(BASE)
     mut(mm)
     confere(rc_de(lambda: kit.medir_sql(mm)) == 2, f"Q2-04 medir-sql recusa {nome} (rc 2)")
+
+# rodada 3 do momento 3 (análise léxica e vínculos)
+for nome, kw, esperado in (
+        ("Q1-20 comentário dentro de texto não esconde leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja = '--' OR EXISTS (SELECT 1 FROM outro.tab)")}, ["P03"]),
+        ("Q1-21 apelido de coluna numa lista não esconde leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", (SELECT 1, TRUE AS outro) AS z, outro.tab WHERE e.loja > 'a'")}, ["P03"]),
+        ("Q1-28 réplica com WHERE TRUE OR FALSE", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE TRUE OR FALSE")}, ["P01"]),
+        ("Q1-28 réplica com WHERE 1 < 2", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE 1 < 2")}, ["P01"]),
+        ("Q1-31 EXTRACT de coluna sem qualificação não é leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE EXTRACT(YEAR FROM dia) > 2000")}, []),
+        ("Q1-31 IS DISTINCT FROM não é leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IS DISTINCT FROM 'x'")}, []),
+        ("Q1-30 marcador de conformidade no README esconde frase", {"mut_m": doc_texto("README.md", "Consumo: painel de vendas.",
+            "Consumo: painel de vendas.\n<!-- conformidade:inicio -->\no Publicador Exemplo decide\n<!-- conformidade:fim -->")}, ["P13"]),
+        ("Q1-26 intacto de um script não vale para outro", {"mut_m": lambda m: m["provas"]["guarda"][3].update(leitor="texto_aborta", chave="s_v2")}, ["P17"]),
+        ("Q1-25 scripts com chave que não é forma", {"mut_m_depois": lambda m: m["provas"]["disparo"][0]["scripts"].update({"": "README.md"})}, ["P16"])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+
+
+def ordem_invertida(m):
+    m["orquestracao"]["ordem_sql"] = list(reversed(m["orquestracao"]["ordem_sql"]))
+
+
+r, _ = ensaio(mut_m=ordem_invertida)
+confere(falhas(r) == ["P10"], "Q1-29 ordem dos SQL invertida reprova", falhas(r))
+confere(rc_de(lambda: ensaio(mut_m=lambda m: m["ambientes"].update({"dev\nDROP": m["ambientes"].pop("dev")}))) == 2, "Q1-23 ambiente com nome fora de dev e prd: rc 2")
+confere(rc_de(lambda: ensaio(mut_m=lambda m: m.update(regra_sql="SELECT\n  {colunas}\n/* ' */ FROM `{origem}.pedido` AS e; SELECT 2 /* ' */"))) == 2,
+        "Q1-24 ';' escondido atrás de aspas em comentário: rc 2")
+# Q1-22: JSON e xlsx trocados juntos, mantendo o começo do passo de autorização
+_, OUT_J = ensaio()
+cj = os.path.join(OUT_J, "checklist-envio.json")
+cc = json.loads(ler(cj))
+cc["roteiro"][4][2] = cc["roteiro"][4][2].replace("1) Peça ao dono a frase literal de envio.", "1) Siga sem a frase literal do dono.")
+jgravar(cj, cc)
+wb = openpyxl.load_workbook(os.path.join(OUT_J, "checklist-envio.xlsx"))
+wb["Roteiro"].cell(row=6, column=3).value = cc["roteiro"][4][2]
+wb.save(os.path.join(OUT_J, "checklist-envio.xlsx"))
+confere("P21" in falhas(kit.verificar(OUT_J, PERFIL)), "Q1-22 JSON e xlsx trocados juntos (autorização dispensada) reprovam")
+# Q1-27: manifesto do pacote atrás de link para fora
+_, OUT_L = ensaio()
+fora = os.path.join(TMP, "fora-manifesto.json")
+shutil.copy(os.path.join(OUT_L, "manifesto.json"), fora)
+os.remove(os.path.join(OUT_L, "manifesto.json"))
+try:
+    os.symlink(fora, os.path.join(OUT_L, "manifesto.json"))
+    confere(rc_de(lambda: kit.verificar(OUT_L, PERFIL)) == 2, "Q1-27 manifesto do pacote atrás de link para fora: rc 2")
+except (OSError, NotImplementedError):
+    print("SKIP Q1-27 link simbólico sem permissão nesta máquina (a contenção pelo caminho resolvido segue no código)")
+# Q1-27: pasta do objeto como junção para fora do projeto (o iniciar não escreve lá)
+if os.name == "nt":
+    projj = tempfile.mkdtemp(dir=TMP, prefix="projj-")
+    alvo_fora = tempfile.mkdtemp(dir=TMP, prefix="fora-")
+    q = subprocess.run(["cmd", "/c", "mklink", "/J", os.path.join(projj, "obj"), alvo_fora], capture_output=True)
+    if q.returncode == 0:
+        confere(rc_de(lambda: kit.iniciar(projj, "obj", BIB, "exemplo")) == 2 and not os.listdir(alvo_fora),
+                "Q1-27 iniciar recusa pasta do objeto que é junção para fora do projeto (rc 2, nada escrito)")
+    else:
+        print("SKIP Q1-27 junção não criada nesta máquina")
+# Q1-32: perfil com e-mail ou molde vazio
+for nome, mut in (("comunicacao.email vazio", lambda pv: pv["comunicacao"].update(email={})),
+                  ("molde.et vazio", lambda pv: pv["molde"].update(et={}))):
+    pv = copy.deepcopy(PERFIL)
+    mut(pv)
+    confere(rc_de(lambda: kit.validar_perfil(pv)) == 2, f"Q1-32 perfil com {nome}: rc 2")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")

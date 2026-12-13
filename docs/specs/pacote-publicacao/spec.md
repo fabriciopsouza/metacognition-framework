@@ -18,6 +18,14 @@ segue e os achados viram checklist do momento 3. r7 Codex REPROVADO (2 altos, 5 
 no canário (91 verificações); a construção segue e a revisão do momento 3 (Codex e Sonnet, revisor novo, com o código) fecha
 o que restar, sem nova rodada só da especificação.
 
+Momento 3 (código): pré-revisão Codex e edge-case-hunter Sonnet aplicados; r1 Codex REPROVADO (13 altos), r2 Sonnet REPROVADO
+(2 altos), r3 Codex REPROVADO (11 altos, quase todos contornos da análise de SQL por expressão regular). D-14, pela ordem
+permanente do dono (trava de rodadas disparada: redesenhar pela opção de menor risco e seguir): a análise de SQL passa a
+ser léxica e única (tokenizador com texto, comentário, crase e profundidade de parênteses), usada na detecção de `;`, no
+inventário de leituras (só fontes da cláusula FROM de uma consulta, com apelidos do escopo) e na detecção de filtro ou CASE
+constante; o que segue semântico (junção identidade, tautologia que depende de coluna) é HUMANO declarado. Destino intacto
+passa a ser provado script a script. r4 Sonnet.
+
 ## 1. Objetivo
 
 Um agente monta, confere e entrega o pacote de objetos de dados que um terceiro (o publicador) publica na camada final
@@ -270,6 +278,7 @@ no molde (D-04), execução no GCP, outra plataforma.
 | D-09 | gatilho literal com o nome do publicador | regra local do dono, texto pronto: "Pacote ao publicador <nome> (ou "pacote <nome>"): carregar a skill pacote-publicacao com a biblioteca da empresa e o publicador <slug>" | dono (recomendação: acrescentar) |
 | D-10 | conformidade do pacote histórico | relatório medido (A2-l), não portão; FALHA vira achado ao solicitante | autor (redesenho da r3) |
 | D-11 | vocabulário do protocolo do kit (seção 4.3) | no kit, documentado na SKILL.md; o perfil parametriza só critérios do publicador | dono, pela recomendação (ordem permanente "seguir recomendado sempre", 06/12/2026) |
+| D-14 | análise de SQL depois da r3 do momento 3 | léxica e única (seção 0), no lugar das expressões regulares | dono, pela ordem permanente (07/12/2026) |
 | D-13 | seguir depois da r7 | tratar os 9 achados no código e no canário e construir; o momento 3 revisa especificação e código juntos | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
 | D-12 | seguir depois da r6 | v7 pontual e r7 Codex; só médio ou baixo na r7: construir com os achados no checklist do momento 3 | dono, pela recomendação (mesma ordem; 07/12/2026: seguir sem perguntar) |
 

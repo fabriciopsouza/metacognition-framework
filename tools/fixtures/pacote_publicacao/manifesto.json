@@ -547,64 +547,49 @@
     "script": "sql/dev/00_dataset_rf_vendas.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_0",
-    "leitor": "texto_aborta"
+    "leitor": "erro_aborta"
    },
    {
     "caso": "guarda1",
     "script": "sql/dev/01A_vw_venda_dia_loja.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_1",
-    "leitor": "texto_aborta"
+    "leitor": "erro_aborta"
    },
    {
     "caso": "guarda2",
     "script": "sql/dev/01B_ft_venda_dia_loja.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_2",
-    "leitor": "texto_aborta"
+    "leitor": "erro_aborta"
    },
    {
     "caso": "guarda3",
     "script": "sql/dev/02_ft_venda_dia_conferencia.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_3",
-    "leitor": "texto_aborta"
+    "leitor": "erro_aborta"
    },
    {
     "caso": "guarda4",
     "script": "sql/dev/03A_conferencia_view.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_4",
-    "leitor": "texto_aborta"
+    "leitor": "erro_aborta"
    },
    {
     "caso": "guarda5",
     "script": "sql/dev/03B_conferencia_tabela.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_5",
-    "leitor": "texto_aborta"
+    "leitor": "erro_aborta"
    },
    {
     "caso": "guarda6",
     "script": "carga/dev_forma_B/01_carga.dev.sql",
     "arquivo": "evidencias/execucao.json",
     "chave": "g_6",
-    "leitor": "texto_aborta"
-   },
-   {
-    "caso": "guarda_intacto",
-    "script": "carga/dev_forma_B/01_carga.dev.sql",
-    "arquivo": "evidencias/execucao.json",
-    "chave": "g_intacto",
-    "leitor": "verdadeiro",
-    "scripts_intactos": [
-     "sql/dev/00_dataset_rf_vendas.dev.sql",
-     "sql/dev/01A_vw_venda_dia_loja.dev.sql",
-     "sql/dev/01B_ft_venda_dia_loja.dev.sql",
-     "sql/dev/02_ft_venda_dia_conferencia.dev.sql",
-     "sql/dev/03A_conferencia_view.dev.sql",
-     "sql/dev/03B_conferencia_tabela.dev.sql"
-    ]
+    "leitor": "erro_aborta"
    }
   ]
  },

@@ -3,7 +3,8 @@
 (Refined) que um terceiro publica. Agnóstico: tudo o que é do objeto vem do manifesto; tudo o que é do publicador vem do
 perfil. Nenhuma regra de negócio, nome de empresa, pessoa ou tabela neste arquivo.
 
-Plataforma: BigQuery (único uso real; outra plataforma é limite declarado). Só biblioteca padrão.
+Plataforma: BigQuery (único uso real; outra plataforma é limite declarado). Biblioteca padrão; a checklist em xlsx usa
+o gerador de runbook do framework (tools/runbook_analise.py), que depende de openpyxl (tools/requirements-dev.txt).
 
 Uso:
     python pacote.py iniciar <projeto-alvo> <objeto> --biblioteca <raiz> --publicador <slug>     (entrada da skill)
@@ -66,16 +67,198 @@ IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}$")
 PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$")
 
 
+class ErroLexico(Exception):
+    pass
+
+
+TOKEN = re.compile(r"""
+ (?P<esp>\s+)
+|(?P<com>--[^\n]*|\#[^\n]*|/\*.*?\*/)
+|(?P<str>[rRbB]{0,2}(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"))
+|(?P<crase>`[^`\n]*`)
+|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)
+|(?P<id>[A-Za-z_]\w*)
+|(?P<op><>|!=|<=|>=|\|\||.)
+""", re.S | re.X)
+
+
+def lexico(sql):
+    """Análise léxica única do SQL (texto, comentário, crase, número, identificador, operador). Comentário sai; texto,
+    crase ou comentário sem fechamento é erro (nunca se adivinha o que vem depois)."""
+    out = []
+    for m in TOKEN.finditer(str(sql)):
+        tipo, v = m.lastgroup, m.group()
+        if tipo in ("esp", "com"):
+            continue
+        if tipo == "op" and (v in ("'", '"', "`") or (v == "/" and str(sql)[m.end():m.end() + 1] == "*")):
+            raise ErroLexico("texto, crase ou comentário sem fechamento")
+        out.append((tipo, v))
+    return out
+
+
+def sem_ponto_e_virgula(x):
+    try:
+        return ("op", ";") not in lexico(x)
+    except ErroLexico:
+        return False
+
+
+FIM_DE_FROM = {"WHERE", "GROUP", "HAVING", "QUALIFY", "WINDOW", "ORDER", "LIMIT", "UNION", "EXCEPT", "INTERSECT"}
+NAO_APELIDO = FIM_DE_FROM | {"ON", "USING", "JOIN", "LEFT", "RIGHT", "INNER", "FULL", "CROSS", "OUTER", "SELECT", "FROM", "AS",
+                             "AND", "OR", "LATERAL", "FOR", "PIVOT", "UNPIVOT", "TABLESAMPLE", "WITH", "NATURAL"}
+
+
+def nome_qualificado(toks, i):
+    """Lê um nome de tabela (partes com crase ou sem, ligadas por ponto; hífen dentro do nome do projeto)."""
+    nome, j = "", i
+    while j < len(toks) and toks[j][0] in ("crase", "id", "num"):
+        nome += toks[j][1].strip("`")
+        j += 1
+        if j + 1 < len(toks) and toks[j] == ("op", "-") and toks[j + 1][0] in ("id", "num"):
+            nome += "-"
+            j += 1
+            continue
+        if j + 1 < len(toks) and toks[j] == ("op", ".") and toks[j + 1][0] in ("crase", "id", "num"):
+            nome += "."
+            j += 1
+            continue
+        break
+    return nome, j
+
+
+def ler_apelido(toks, j, apelidos):
+    if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() == "AS":
+        j += 1
+    if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() not in NAO_APELIDO:
+        apelidos.add(toks[j][1].lower())
+        j += 1
+    return j
+
+
+def leituras(sql):
+    """Fontes lidas pelo SQL: cada fonte de FROM, JOIN ou vírgula da cláusula FROM de uma consulta (a profundidade de
+    parênteses separa o FROM de consulta do FROM de função, como EXTRACT(YEAR FROM x) e IS DISTINCT FROM). Devolve
+    (nomes qualificados, fontes não reconhecidas: nome simples que não é CTE nem tabela temporária, função de tabela)."""
+    toks = lexico(sql)
+    conhecidos = set()
+    for k in range(len(toks) - 2):
+        a, b, c = toks[k], toks[k + 1], toks[k + 2]
+        if a[0] == "id" and b[0] == "id" and b[1].upper() == "AS" and c == ("op", "("):
+            conhecidos.add(a[1].lower())
+        if a[0] == "id" and a[1].upper() in ("TEMP", "TEMPORARY") and b[0] == "id" and b[1].upper() == "TABLE" and c[0] == "id":
+            conhecidos.add(c[1].lower())
+    refs, ruins, apelidos = set(), [], set()
+    pilha = [{"select": False, "from": False}]
+    esperando, i = False, 0
+    while i < len(toks):
+        tipo, v = toks[i]
+        V = v.upper() if tipo == "id" else v
+        topo = pilha[-1]
+        if (tipo, v) == ("op", ";"):
+            pilha, esperando = [{"select": False, "from": False}], False
+        elif (tipo, v) == ("op", "("):
+            pilha.append({"select": False, "from": False, "fonte": esperando})
+            esperando = False
+        elif (tipo, v) == ("op", ")"):
+            fr = pilha.pop() if len(pilha) > 1 else pilha[0]
+            if fr.get("fonte"):
+                i = ler_apelido(toks, i + 1, apelidos)
+                continue
+        elif esperando:
+            esperando = False
+            if tipo == "id" and V == "UNNEST":
+                esperando = True
+            elif tipo in ("crase", "id"):
+                nome, j = nome_qualificado(toks, i)
+                if j < len(toks) and toks[j] == ("op", "("):
+                    ruins.append(f"função de tabela {nome}")
+                    i = j
+                    continue
+                if "." in nome:
+                    refs.add(nome)
+                elif nome.lower() not in conhecidos:
+                    ruins.append(nome)
+                i = ler_apelido(toks, j, apelidos)
+                continue
+            else:
+                ruins.append(f"fonte não reconhecida: {v}")
+        elif tipo == "id" and V == "SELECT":
+            topo["select"], topo["from"] = True, False
+        elif tipo == "id" and V == "FROM":
+            antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
+            if topo["select"] and antes not in ("DISTINCT", "DELETE"):
+                topo["from"], esperando = True, True
+        elif tipo == "id" and V in FIM_DE_FROM:
+            topo["from"] = False
+        elif topo["from"] and ((tipo == "id" and V == "JOIN") or (tipo, v) == ("op", ",")):
+            esperando = True
+        i += 1
+    return refs, ruins
+
+
+CONST_ID = {"TRUE", "FALSE", "NULL", "AND", "OR", "NOT", "IS", "IN", "BETWEEN", "LIKE"}
+AGREGA = {"SUM", "COUNT", "AVG", "MIN", "MAX", "LOGICAL_OR", "LOGICAL_AND", "ARRAY_AGG", "STRING_AGG", "COUNTIF", "ANY_VALUE"}
+
+
+def _fim_da_clausula(toks, i, paradas):
+    """Índice do fim da cláusula que começa em i, na mesma profundidade de parênteses."""
+    nivel, j = 0, i
+    while j < len(toks):
+        tipo, v = toks[j]
+        if (tipo, v) == ("op", "("):
+            nivel += 1
+        elif (tipo, v) == ("op", ")"):
+            if nivel == 0:
+                return j
+            nivel -= 1
+        elif nivel == 0 and ((tipo, v) == ("op", ";") or (tipo == "id" and v.upper() in paradas)):
+            return j
+        j += 1
+    return j
+
+
+def _constante(trecho):
+    return all(tp in ("num", "str") or (tp == "op" and v not in (".",)) or (tp == "id" and v.upper() in CONST_ID)
+               for tp, v in trecho)
+
+
+def transforma(sql):
+    """O SQL transforma a origem? Janela, agrupamento, agregação, junção, união, DISTINCT, filtro ou CASE que dependem de
+    alguma coluna. Filtro e CASE só com constantes não contam (WHERE TRUE OR FALSE, WHERE (1 = 1), CASE WHEN FALSE)."""
+    toks = lexico(sql)
+    for i, (tipo, v) in enumerate(toks):
+        if tipo != "id":
+            continue
+        V = v.upper()
+        prox = toks[i + 1] if i + 1 < len(toks) else ("", "")
+        if V in ("OVER", "JOIN", "UNION", "DISTINCT", "INTERSECT") or (V == "GROUP" and prox[1].upper() == "BY"):
+            return True
+        if V in AGREGA and prox == ("op", "("):
+            return True
+        if V in ("WHERE", "QUALIFY", "HAVING"):
+            fim = _fim_da_clausula(toks, i + 1, FIM_DE_FROM | {"SELECT"})
+            if not _constante(toks[i + 1:fim]):
+                return True
+        if V == "CASE":
+            fim = _fim_da_clausula(toks, i + 1, {"END"})
+            corpo, k, conds = toks[i + 1:fim], 0, []
+            while k < len(corpo):
+                if corpo[k][0] == "id" and corpo[k][1].upper() == "WHEN":
+                    f2 = next((m for m in range(k + 1, len(corpo)) if corpo[m][0] == "id" and corpo[m][1].upper() == "THEN"), len(corpo))
+                    conds.append(corpo[k + 1:f2])
+                    k = f2
+                k += 1
+            if not conds or not all(_constante(c) for c in conds):
+                return True
+    return False
+
+
 TIPOS_COLUNA = {"STRING", "INT64", "NUMERIC", "BIGNUMERIC", "FLOAT64", "BOOL", "DATE", "DATETIME", "TIMESTAMP", "TIME", "BYTES",
                 "JSON", "GEOGRAPHY"}
 TIPOS_VERIF = {"chave_unica", "grao_nao_nulo", "cobertura", "descricao", "rotulos", "linha_a_linha", "chave_declarada",
                "origens_da_view", "sql"}
 CAMPOS_LINHA = [("pacote", "versao"), ("pacote", "codigo_projeto"), ("pacote", "nome_projeto"), ("carga", "nota"),
                 ("carga", "acao_se_falha"), ("prerequisito", "acao_se_diferente")]
-
-
-def sem_ponto_e_virgula(x):
-    return ";" not in re.sub(r"'(?:[^'\\]|\\.)*'", "", str(x))
 
 
 def validar_manifesto(m):
@@ -134,6 +317,8 @@ def validar_identificadores(m):
     nomes += [x.get("carimbo") for x in m["origens"] if x.get("carimbo")]
     nomes += [k for x in m["origens"] for k in (x.get("chave_natural") or [])]
     ruins = [x for x in nomes if not IDENT_SQL.match(str(x))]
+    if not isinstance(m["ambientes"], dict) or "prd" not in m["ambientes"] or set(m["ambientes"]) - {"dev", "prd"}:
+        ruins.append("ambientes (só 'dev' e 'prd', com 'prd' obrigatório)")
     for amb, a in m["ambientes"].items():
         partes = str(a["origem"]).split(".")
         if not PROJETO.match(str(a["projeto"])) or len(partes) != 2 or not PROJETO.match(partes[0]) or not IDENT_SQL.match(partes[1]):
@@ -972,6 +1157,12 @@ CAMPOS_PERFIL = {
 }
 
 
+INTERNOS = {
+    "email_codigo": {"comunicacao.email": [("marcador_assunto", str), ("separador", str)]},
+    "molde_secoes": {"molde.et": [("titulos", list)], "molde.ef": [("titulos", list)]},
+}
+
+
 def validar_perfil(perfil):
     if not isinstance(perfil, dict) or not isinstance(perfil.get("publicador"), dict) or not isinstance(perfil.get("plataforma"), dict):
         raise ErroUso("perfil inválido: publicador e plataforma têm de ser objetos")
@@ -1005,6 +1196,12 @@ def validar_perfil(perfil):
             for sec in EXIGE.get(nome, []):
                 if not isinstance(perfil.get(sec), dict):
                     erros.append(f"regra {r['id']}: verificador {nome} exige a seção {sec!r} do perfil")
+            for chave, campos in INTERNOS.get(nome, {}).items():
+                sec, sub_ = chave.split(".")
+                alvo = ((perfil.get(sec) or {}).get(sub_) if isinstance(perfil.get(sec), dict) else None)
+                if not isinstance(alvo, dict) or any(not isinstance(alvo.get(k), tp) or (tp in (str, list) and not alvo.get(k))
+                                                     for k, tp in campos):
+                    erros.append(f"regra {r['id']}: verificador {nome} exige {chave} com " + ", ".join(k for k, _ in campos))
             for sec, campo, tipo in CAMPOS_PERFIL.get(nome, []):
                 if not isinstance((perfil.get(sec) or {}).get(campo) if isinstance(perfil.get(sec), dict) else None, tipo):
                     erros.append(f"regra {r['id']}: verificador {nome} exige {sec}.{campo} ({tipo.__name__})")
@@ -1024,7 +1221,7 @@ class Pacote:
         self.raiz, self.perfil = raiz, perfil
         if not os.path.isdir(raiz):
             raise ErroUso(f"pacote não encontrado: {raiz}")
-        self.m = ler_json(os.path.join(raiz, "manifesto.json"), "manifesto do pacote")
+        self.m = ler_json(dentro(raiz, "manifesto.json"), "manifesto do pacote")
         try:
             validar_manifesto(self.m)
         except KeyError as e:
@@ -1085,10 +1282,13 @@ def ler_prova(p, prova, leitores):
         return None, str(e)
     if prova["leitor"] not in leitores:
         return None, f"leitor {prova['leitor']!r} fora da matriz da obrigação ({', '.join(sorted(leitores))})"
-    scripts = {"": prova.get("script")}
-    scripts.update(prova.get("scripts") or {})
-    hashes = {"": prova.get("sha256")}
-    hashes.update(prova.get("sha256s") or {})
+    extra_s, extra_h = prova.get("scripts") or {}, prova.get("sha256s") or {}
+    if not isinstance(extra_s, dict) or not isinstance(extra_h, dict) or set(extra_s) - set(FORMAS) or set(extra_h) - set(FORMAS):
+        return None, "scripts e sha256s da prova só por forma (A, B)"
+    scripts = dict(extra_s)
+    scripts[""] = prova.get("script")
+    hashes = dict(extra_h)
+    hashes[""] = prova.get("sha256")
     for chave_s, scr in scripts.items():
         if not scr:
             if chave_s == "":
@@ -1186,14 +1386,6 @@ def norm_titulo(t):
 # ---------------------------------------------------------------- verificadores (cada um devolve (estado, motivo))
 # estado: "PASSA", "FALHA" ou "PENDENTE"
 
-TAUTO = r"(?:TRUE|(\d+|'[^']*')\s*=\s*\1(?![\w']))"
-NEUTRO_E = re.compile(r"\bWHERE\s+" + TAUTO + r"\s+AND\b", re.I)          # WHERE 1 = 1 AND x  ->  WHERE x
-NEUTRO = [re.compile(r"\bWHERE\s+" + TAUTO + r"(?!\s+(?:AND|OR)\b)", re.I),  # WHERE TRUE (sozinho) some
-          re.compile(r"\bCASE\s+WHEN\s+TRUE\s+THEN\b", re.I)]
-TRANSFORMA = re.compile(r"\bOVER\s*\(|\bGROUP\s+BY\b|\bJOIN\b|\bWHERE\b|\bUNION\b|\bCASE\b|\bQUALIFY\b|\bDISTINCT\b|"
-                        r"\b(?:SUM|COUNT|AVG|MIN|MAX|LOGICAL_OR|LOGICAL_AND|ARRAY_AGG|STRING_AGG)\s*\(", re.I)
-
-
 def v_produto_declarado(p, r):
     pr = p.m.get("produto") or {}
     falta = [k for k in ("descricao", "grao", "consumo") if not str(pr.get(k, "")).strip()]
@@ -1220,15 +1412,11 @@ def v_sem_replica(p, r):
         return ("PASSA", "exceção decidida pelo solicitante") if ok else ("FALHA", "exceção sem motivo, decisão, data ou registro na ET")
     if not str(pr.get("regra", "")).strip():
         return "FALHA", "produto sem regra"
-    sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", p.m["regra_sql"], flags=re.S)
-    sql = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", sql)
-    for _ in range(5):  # (TRUE), ((1 = 1)) ... viram TRUE e 1 = 1
-        sql = re.sub(r"\(\s*(TRUE|FALSE|\d+|''|(\d+|'[^']*')\s*=\s*\2)\s*\)", r" \1 ", sql, flags=re.I)
-    sql = re.sub(r"\bCASE\s+WHEN\s+(?:TRUE|FALSE|(\d+|'[^']*')\s*=\s*\1)\s+THEN\b", " ", sql, flags=re.I)
-    sql = NEUTRO_E.sub("WHERE ", sql)
-    for n in NEUTRO:
-        sql = n.sub(" ", sql)
-    if not TRANSFORMA.search(sql):
+    try:
+        muda = transforma(p.ctx("prd").regra())
+    except ErroLexico as e:
+        return "FALHA", f"regra_sql ilegível: {e}"
+    if not muda:
         return "FALHA", "o SQL do objeto não transforma a origem (réplica)"
     cod = pr.get("verificacao_regra")
     contrato = {c for f in p.m["formas"] for c in p.m["conferencia"]["contrato"][f]}
@@ -1239,69 +1427,7 @@ def v_sem_replica(p, r):
     return "PASSA", ""
 
 
-LEITURA = re.compile(r"\b(?:FROM|JOIN)\s+(`[^`]+`|[A-Za-z_][\w-]*(?:\.[\w-]+){1,3}|\(|UNNEST\b|[A-Za-z_]\w*)", re.I)
 IDENT = re.compile(r"^[\w-]+(\.[\w-]+){1,3}$")
-
-
-NAO_APELIDO = {"where", "on", "using", "join", "left", "right", "inner", "full", "cross", "group", "order", "union", "qualify",
-               "window", "limit", "except", "intersect", "having", "select", "from", "as", "and", "or", "lateral", "for", "pivot",
-               "unpivot", "tablesample"}
-
-
-def fecha_parenteses(texto, i):
-    """Índice depois do ')' que fecha o '(' da posição i."""
-    nivel = 0
-    for k in range(i, len(texto)):
-        nivel += {"(": 1, ")": -1}.get(texto[k], 0)
-        if nivel == 0:
-            return k + 1
-    return len(texto)
-
-
-def apelidos_de_tabela(texto):
-    """Apelidos declarados para uma fonte de FROM, JOIN ou vírgula (tabela, subconsulta ou UNNEST) e nomes de CTE e de tabela
-    temporária. Apelido de coluna (`expr AS nome` no SELECT) não conta."""
-    nomes = {a.lower() for a in re.findall(r"\b(\w+)\s+AS\s*\(", texto, re.I)}
-    nomes |= {a.lower() for a in re.findall(r"\bTEMP(?:ORARY)?\s+TABLE\s+(\w+)", texto, re.I)}
-    for m in re.finditer(r"(?:\b(?:FROM|JOIN)|,)\s*(`[^`]+`|[A-Za-z_][\w-]*(?:\.[\w-]+)*)\s+(?:AS\s+)?([A-Za-z_]\w*)\b", texto, re.I):
-        if m.group(2).lower() not in NAO_APELIDO:
-            nomes.add(m.group(2).lower())
-    for m in re.finditer(r"\b(?:FROM|JOIN)\s*(?:UNNEST\s*)?\(", texto, re.I):
-        fim = fecha_parenteses(texto, m.end() - 1)
-        q = re.match(r"\s*(?:AS\s+)?([A-Za-z_]\w*)\b", texto[fim:], re.I)
-        if q and q.group(1).lower() not in NAO_APELIDO:
-            nomes.add(q.group(1).lower())
-    return nomes
-
-
-def referencias_leitura(texto):
-    """Referências a tabela: toda referência entre crases com ponto (inclusive por parte e em junção por vírgula) e as
-    sem crase depois de FROM, JOIN ou vírgula, salvo as que começam por apelido de fonte ou CTE. FROM ou JOIN seguido de
-    algo que não seja crase, identificador, parêntese ou UNNEST é referência não reconhecida."""
-    texto = re.sub(r"--[^\n]*|/\*.*?\*/", " ", texto, flags=re.S)
-    texto = re.sub(r"\b[rRbB]?'(?:[^'\\\n]|\\.)*'", "''", texto)  # texto entre aspas (inclusive regex com crase) não é referência
-    texto = re.sub(r"`\s*\.\s*`", ".", texto)
-    apelidos = apelidos_de_tabela(texto)
-    refs, ruins = set(), []
-    for tok in re.findall(r"`([^`]+)`", texto):
-        if "." in tok:
-            if not IDENT.match(tok) and "INFORMATION_SCHEMA" not in tok and "region-" not in tok:
-                ruins.append(tok)
-            else:
-                refs.add(tok)
-    for m in re.finditer(r"(?:\b(?:FROM|JOIN)|,)\s*([A-Za-z_][\w-]*(?:\.[\w-]+){1,3})\b(?!\s*\()", texto, re.I):
-        tok = m.group(1)
-        if tok.split(".")[0].lower() in apelidos:
-            continue
-        refs.add(tok)
-    for m in re.finditer(r"\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)\b(?!\s*[.(])", texto, re.I):
-        nome = m.group(1).lower()
-        if nome not in apelidos and nome != "unnest":
-            ruins.append(m.group(1))
-    for m in re.finditer(r"\b(?:FROM|JOIN)\b\s*(\S)", texto, re.I):
-        if not re.match(r"[`(A-Za-z_]", m.group(1)):
-            ruins.append(f"FROM ou JOIN seguido de {m.group(1)!r}")
-    return refs, ruins
 
 
 def v_origem_tabela_fisica(p, r):
@@ -1314,9 +1440,12 @@ def v_origem_tabela_fisica(p, r):
     for rel, txt in p.sqls("prd").items():
         if re.search(r"\bEXTERNAL_QUERY\b|\bEXTERNAL_OBJECT_TRANSFORM\b|\bLOAD\s+DATA\b", txt, re.I):
             return "FALHA", f"leitura externa não suportada em {rel}"
-        refs, ruins = referencias_leitura(txt)
+        try:
+            refs, ruins = leituras(txt)
+        except ErroLexico as e:
+            return "FALHA", f"{rel}: {e}"
         if ruins:
-            return "FALHA", f"referência não reconhecida em {rel}: {ruins[0]}"
+            return "FALHA", f"fonte não reconhecida em {rel}: {ruins[0]}"
         for x in refs:
             base = ".".join(x.split(".")[:3])
             if x.split(".")[:2] == destino.split(".") or any(x == q or x.startswith(q + ".") for q in proprios) \
@@ -1503,6 +1632,16 @@ def v_orquestracao(p, r):
     falta = [x for x in essenciais if x not in ordem]
     if falta:
         return "FALHA", "ordem dos SQL sem: " + ", ".join(falta)
+    if len(set(ordem)) != len(ordem) or any(".dev." in x or x.startswith(("sql/dev/", "carga/dev_")) for x in ordem):
+        return "FALHA", "ordem dos SQL com repetição ou com SQL de desenvolvimento"
+    pos = {x: k for k, x in enumerate(ordem)}
+    antes = [(f"sql/prd/00_dataset_{c.ds}.prd.sql", x) for x in essenciais[1:]]
+    antes += [(x, f"sql/prd/02_{c.cnf}.prd.sql") for x in essenciais if "/01A_" in x or "/01B_" in x]
+    antes += [(f"sql/prd/02_{c.cnf}.prd.sql", x) for x in essenciais if "conferencia_" in x or "01_carga" in x]
+    antes += [("carga/prd_forma_B/01_carga.prd.sql", "sql/prd/03B_conferencia_tabela.prd.sql")] if "B" in c.formas else []
+    errados = [(a, b) for a, b in antes if a in pos and b in pos and pos[a] > pos[b]]
+    if errados:
+        return "FALHA", f"ordem dos SQL: {errados[0][0]} tem de vir antes de {errados[0][1]}"
     temp = {t.get("origem"): t for t in o.get("tempestividade", [])}
     for org in p.m["origens"]:
         t = temp.get(org["tabela"])
@@ -1547,8 +1686,11 @@ def textos_md(p):
 def v_sem_decisao_do_publicador(p, r):
     norm = lambda s: re.sub(r"\s+", " ", s).casefold()
     frases = [norm(f.replace("{publicador}", p.pub)) for f in p.perfil["comunicacao"]["frases_proibidas"]]
+    et = p.doc("ET")
     for rel, txt in textos_md(p).items():
-        t = norm(sem_conformidade(txt))
+        if rel != et and (CONF_INI in txt or CONF_FIM in txt):
+            return "FALHA", f"{rel}: marcador do bloco de conformidade fora da ET"
+        t = norm(sem_conformidade(txt) if rel == et else txt)
         for f in frases:
             if f in t:
                 return "FALHA", f"{rel}: frase proibida {f!r}"
@@ -1607,7 +1749,10 @@ def v_carga_assert(p, r):
         if not all(tem):
             return "FALHA", f"{rel}: falta ASSERT de destino não vazio, chave única e não nula ou conjunto de chaves"
     c = p.ctx("prd")
-    refs, ruins = referencias_leitura(sub(p.m["chaves_origem_sql"], origem=c.src))
+    try:
+        refs, ruins = leituras(sub(p.m["chaves_origem_sql"], origem=c.src))
+    except ErroLexico:
+        refs, ruins = set(), ["ilegível"]
     origens = {f"{c.src}.{o['tabela']}" for o in p.m["origens"]}
     if ruins or not refs or not refs <= origens:
         return "FALHA", "chaves_origem_sql não lê só a origem: o ASSERT do conjunto de chaves seria tautológico"
@@ -1769,9 +1914,10 @@ def v_guarda_objeto(p, r):
             return "FALHA", erro
         if not prova_aborta(val, pr["leitor"]):
             return "FALHA", f"prova de guarda sem ABORTA ou sem intacto: {pr.get('caso')}"
-        alvos = [pr["script"]] + list(pr.get("scripts_intactos") or [])
+        if pr.get("scripts_intactos"):
+            return "FALHA", f"prova de intacto vale para um script só (sem scripts_intactos): {pr.get('caso')}"
         if pr["leitor"] == "verdadeiro":
-            intactos |= {norm_script(x) for x in alvos}
+            intactos.add(norm_script(pr["script"]))
         else:
             provados.add(norm_script(pr["script"]))
             if pr["leitor"] == "erro_aborta":  # o objeto já traz tabela_intacta
@@ -1922,15 +2068,16 @@ def v_checklist_envio(p, r):
         acoes = [x[2] for x in c["roteiro"]]
     except (ValueError, KeyError, IndexError, TypeError):
         return "FALHA", "checklist ilegível"
-    if len(acoes) != len(PASSOS_ENVIO) or any(not a.startswith(e) for a, e in zip(acoes, PASSOS_ENVIO)):
-        return "FALHA", "checklist sem os passos do kit, na ordem (autorização do dono antes do envio)"
+    canonico = [[str(x) for x in passo[:3]] for passo in checklist_envio(p.m, p.perfil)["roteiro"]]
+    if [[str(x) for x in passo[:3]] for passo in c["roteiro"]] != canonico:
+        return "FALHA", "checklist diferente da do kit (passos, texto e ordem; autorização do dono antes do envio)"
     if runbook_conferir(p.caminho("checklist-envio.xlsx")):
         return "FALHA", "runbook_analise conferir reprovou o xlsx"
     rb = runbook_mod()
     ws = rb.pp._abrir(p.caminho("checklist-envio.xlsx"))["Roteiro"]
     linhas = [[str(c.value or "") for c in l[:3]] for l in ws.iter_rows(min_row=2) if any(c.value for c in l[:3])]
-    if linhas != [[str(x) for x in passo[:3]] for passo in c["roteiro"]]:
-        return "FALHA", "o Roteiro do xlsx difere do roteiro do JSON da checklist"
+    if linhas != canonico:
+        return "FALHA", "o Roteiro do xlsx difere da checklist do kit"
     return "PASSA", ""
 
 
@@ -2066,8 +2213,8 @@ def iniciar(projeto, objeto, biblioteca, publicador):
         raise ErroUso(f"projeto alvo não encontrado: {projeto}")
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,60}", objeto or ""):
         raise ErroUso(f"objeto inválido ({objeto!r}): minúsculas, dígitos, _ e -")
-    pasta = os.path.join(projeto, objeto)
-    man = os.path.join(pasta, "manifesto.json")
+    pasta = dentro(projeto, objeto)
+    man = dentro(projeto, f"{objeto}/manifesto.json")
     if os.path.isfile(man):
         m = ler_json(man, "manifesto")
     else:
