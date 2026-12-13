@@ -1827,9 +1827,14 @@ def v_rotulos(p, r):
     return "PASSA", ""
 
 
+def tem_texto(x):
+    """Texto de verdade: None, número ou lista não contam (str(None) seria "None")."""
+    return isinstance(x, str) and bool(x.strip())
+
+
 def v_orquestracao(p, r):
     o = p.m.get("orquestracao") or {}
-    falta = [k for k in ("dag_responsavel", "dag_local") if not str(o.get(k, "")).strip()]
+    falta = [k for k in ("dag_responsavel", "dag_local") if not tem_texto(o.get(k))]
     if falta:
         return "FALHA", "orquestração sem " + ", ".join(falta)
     ordem = o.get("ordem_sql") or []
@@ -1857,7 +1862,7 @@ def v_orquestracao(p, r):
     temp = {t.get("origem"): t for t in o.get("tempestividade", [])}
     for org in p.m["origens"]:
         t = temp.get(org["tabela"])
-        if not t or not str(t.get("cadencia", "")).strip() or not str(t.get("deteccao_fim", "")).strip():
+        if not t or not tem_texto(t.get("cadencia")) or not tem_texto(t.get("deteccao_fim")):
             return "FALHA", f"tempestividade sem cadência ou detecção de fim: {org['tabela']}"
     return "PASSA", ""
 
@@ -1867,11 +1872,11 @@ def v_frescor(p, r):
     if f.get("regime") not in pf["niveis"]:
         return "FALHA", "regime fora dos níveis do perfil"
     cad = f.get("cadencia") or {}
-    if cad.get("classificacao") not in ("observada", "confirmada") or not str(cad.get("evidencia", "")).strip():
+    if cad.get("classificacao") not in ("observada", "confirmada") or not tem_texto(cad.get("evidencia")):
         return "FALHA", "cadência sem classificação ou evidência"
-    if f["regime"] in pf.get("indesejaveis", []) and not str(f.get("justificativa", "")).strip():
+    if f["regime"] in pf.get("indesejaveis", []) and not tem_texto(f.get("justificativa")):
         return "FALHA", "nível indesejável sem justificativa"
-    if not str(f.get("alerta", "")).strip() or not str(f.get("preservacao", "")).strip():
+    if not tem_texto(f.get("alerta")) or not tem_texto(f.get("preservacao")):
         return "FALHA", "sem alerta ou preservação declarados"
     return "PASSA", ""
 
@@ -2391,27 +2396,10 @@ def falta_documentar(o):
     return ", ".join(falta)
 
 
-def vereditos_em(texto):
-    """Vereditos citados no texto, depois de tirar acento, caixa e pontuação: negação (NAO, NEM, NUNCA, SEM) até três
-    palavras antes de VALIDADO conta como NÃO VALIDADO e não também como VALIDADO; INVALIDADO não conta como nenhum."""
-    import unicodedata
-    n = " " + re.sub(r"[^A-Z0-9]+", " ", unicodedata.normalize("NFKD", str(texto)).encode("ascii", "ignore").decode().upper()) + " "
-    achados = []
-    neg = re.compile(r" (?:NAO|NEM|NUNCA|SEM)(?: [A-Z0-9]+){0,3}? VALIDAD[OA]S? ")
-    if neg.search(n):
-        achados.append("NÃO VALIDADO")
-        n = neg.sub(" ", n)
-    if re.search(r" COM RESSALVAS? ", n):
-        achados.append("COM RESSALVA")
-    if re.search(r" VALIDAD[OA]S? ", n):
-        achados.append("VALIDADO")
-    return sorted(achados)
-
-
 def falta_validar(p, o, nome):
-    """Forma e vínculo da validação: a evidência é um arquivo de evidencias/ com o sha256 declarado e um trecho (chave)
-    que traz o nome da tabela (`nome`: o curto, ou o qualificado quando o curto se repete) e só o veredito declarado; o
-    conteúdo da validação fica com o humano (regra 3 da skill)."""
+    """Forma e vínculo da validação. A evidência é um arquivo JSON de evidencias/ com o sha256 declarado e a lista
+    `rastreio`, com exatamente um registro da tabela (`tabela` = nome qualificado projeto.dataset.tabela) cujo veredito,
+    referência e data são os declarados, campo a campo e sem normalização; o conteúdo fica com o humano (regra 3)."""
     v = o.get("validacao")
     if not isinstance(v, dict):
         return "sem validacao"
@@ -2426,19 +2414,27 @@ def falta_validar(p, o, nome):
         falta.append("data")
     ev = v.get("evidencia")
     if not isinstance(ev, dict):
-        return ", ".join(falta + ["evidencia {arquivo, sha256, chave}"])
-    arq, chave = ev.get("arquivo"), ev.get("chave")
+        return ", ".join(falta + ["evidencia {arquivo, sha256}"])
+    arq = ev.get("arquivo")
     try:
-        ok = isinstance(arq, str) and arq.startswith("evidencias/") and p.existe(rel_seguro(arq))
+        ok = isinstance(arq, str) and arq.startswith("evidencias/") and arq.endswith(".json") and p.existe(rel_seguro(arq))
     except ErroUso:
         ok = False
     if not ok:
-        falta.append("evidencia.arquivo (arquivo de evidencias/ dentro do pacote)")
-    elif ev.get("sha256") != sha256_arquivo(p.caminho(arq)):
-        falta.append("evidencia.sha256 (diferente do arquivo)")
-    elif not (isinstance(chave, str) and chave in p.ler(arq) and vereditos_em(chave) == [v.get("veredito")]
-              and re.search(r"(?<![A-Za-z0-9_-])" + re.escape(nome) + r"(?![A-Za-z0-9_])", chave)):
-        falta.append("evidencia.chave (trecho do arquivo com o nome da tabela e só o veredito declarado)")
+        return ", ".join(falta + ["evidencia.arquivo (JSON de evidencias/ dentro do pacote)"])
+    if ev.get("sha256") != sha256_arquivo(p.caminho(arq)):
+        return ", ".join(falta + ["evidencia.sha256 (diferente do arquivo)"])
+    try:
+        dados = json.loads(p.ler(arq))
+    except ValueError:
+        return ", ".join(falta + ["evidencia.arquivo (JSON inválido)"])
+    regs = dados.get("rastreio") if isinstance(dados, dict) else None
+    if not isinstance(regs, list):
+        return ", ".join(falta + ["evidencia sem a lista rastreio"])
+    meus = [x for x in regs if isinstance(x, dict) and x.get("tabela") == nome]
+    if len(meus) != 1:
+        return ", ".join(falta + [f"evidencia com {len(meus)} registros da tabela {nome} (tem de ser 1)"])
+    falta += [f"evidencia.{k} diferente do declarado" for k in ("veredito", "referencia", "data") if meus[0].get(k) != v.get(k)]
     return ", ".join(falta)
 
 
@@ -2457,6 +2453,9 @@ def falta_pipeline(p):
         e, mot = fn(p, {})
         if e != "PASSA":
             falta.append(f"{nome}: {mot}")
+    cad = (p.m.get("frescor") or {}).get("cadencia")
+    if not (isinstance(cad, dict) and tem_texto(cad.get("valor"))):
+        falta.append("frescor: cadência sem valor")
     vs = (p.m.get("conferencia") or {}).get("verificacoes") or []
     for forma in p.ctx("prd").formas:
         if not any(isinstance(v, dict) and v.get("modo") == "bloqueia" and v.get("tipo") in TIPOS_CANARIO
@@ -2486,7 +2485,13 @@ def rastreio_tabelas(p):
     if len(set(nomes)) != len(nomes):
         erros.append("tabela repetida entre origens e auxiliares")
     curtos = {o["tabela"]: f"{c.src}.{o['tabela']}" for o in m["origens"]}
-    for amb in [x for x in ("prd", "dev") if x in m["ambientes"]]:
+    ambs = [x for x in ("prd", "dev") if x in m["ambientes"]]
+    vistos = set().union(*(set(p.sqls(x)) for x in ambs))
+    sem_amb = sorted(set(p.sqls()) - vistos)
+    if sem_amb:
+        erros.append("SQL sem ambiente reconhecido (sufixo .prd.sql ou .dev.sql, em minúsculas, de ambiente declarado): "
+                     "o rastreio não confere o que ele lê: " + ", ".join(sem_amb))
+    for amb in ambs:
         lidas, erro = tabelas_lidas(p, amb)
         if erro:
             erros.append(f"{amb}: {erro}")
@@ -2524,10 +2529,8 @@ def rastreio_tabelas(p):
         o = m["orquestracao"]
         objeto = f"{', '.join(objs)} em {c.proj}.{c.ds}; agendamento: {o['dag_responsavel']}, {o['dag_local']}"
     linhas = []
-    curto = [x.split(".")[-1] for x, _o in tabelas]
     for x, o in tabelas:
-        nome_chave = x.split(".")[-1] if curto.count(x.split(".")[-1]) == 1 else x.split(".", 1)[1]  # dataset.tabela no homônimo
-        f_doc, f_val, f_reg = falta_documentar(o), falta_validar(p, o, nome_chave), falta_registrar(o)
+        f_doc, f_val, f_reg = falta_documentar(o), falta_validar(p, o, x), falta_registrar(o)
         v = o.get("validacao") if isinstance(o.get("validacao"), dict) else {}
         meus = [g for g in gaps if g["origem"] == x]
         for passo, motivo in (("documentar", f_doc), ("validar", f_val), ("registrar", f_reg)):
@@ -2603,7 +2606,7 @@ def verificar(pacote, perfil, gravar_et=False):
 # ---------------------------------------------------------------- iniciar (entrada da skill)
 
 FASES_SKILL = ["(a) resolver a empresa e o perfil do publicador", "(b) critérios do publicador antes do desenho",
-               "(c) produto, grão, regra e consumo", "(d) medir, documentar, validar e registrar as origens", "(e) manifesto e gerar",
+               "(c) produto, grão, regra e consumo", "(d) medir as origens; documentar, validar e registrar as origens e as auxiliares", "(e) manifesto e gerar",
                "(f) carga, conferência e sabotagens no desenvolvimento", "(g) e-mail curto com código e verificar",
                "(h) checklist de envio; envio só com frase literal do dono"]
 

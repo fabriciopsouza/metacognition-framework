@@ -9,8 +9,9 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 - Regra do dono de 13/12/2026: toda tabela localizada é documentada, validada e registrada, e produz-se a pipeline a ser
   agendada, com os GAPS apontados; o GAP não dispensa passo. No kit (D-19, fora do perfil do publicador): blocos
-  `documentacao`, `validacao` (evidência por arquivo, sha256 e trecho) e `registro` em `origens` e na nova lista
-  `auxiliares`; declaração `rastreio`; `lacunas` com dono e próximo passo; pipeline pelos verificadores `orquestracao` e
+  `documentacao`, `validacao` (evidência = registro estruturado num JSON de `evidencias/`, com sha256; D-20) e
+  `registro` em `origens` e na nova lista `auxiliares`; todo SQL com sufixo de ambiente; nulo não conta como texto na
+  orquestração e no frescor (vale também para as regras do perfil); declaração `rastreio`; `lacunas` com dono e próximo passo; pipeline pelos verificadores `orquestracao` e
   `frescor` mais canário de dados por forma; o `verificar` devolve `rastreio_tabelas` (tabela de rastreio) e sai rc 1 com
   FALHA. SKILL.md (fase d, regra 7, saída), especificação (4.5, A6, D-19), fixture e canário (A6). [CONFIRMADO: canário]
 

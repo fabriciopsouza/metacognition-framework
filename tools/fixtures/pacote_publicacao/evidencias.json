@@ -111,15 +111,17 @@
   "tabela_intacta": true
  },
  "rastreio": [
-  "pedido: VALIDADO contra o relatorio de vendas de exemplo",
-  "relatorio_dia: VALIDADO contra o extrato de exemplo",
-  "pedido: NÃO VALIDADO, sem acesso ao relatorio",
-  "pedido: COM RESSALVA, arredondamento de centavos",
-  "cliente: VALIDADO contra o cadastro de exemplo",
-  "pedido: NAO VALIDADO, sem acesso",
-  "pedido: NÃO  VALIDADO, dois espacos",
-  "pedido: nao foi validado ainda",
-  "pedido: INVALIDADO pela area",
-  "exemplo-hub-prd.trusted_vendas.pedido: VALIDADO contra o relatorio"
+  {
+   "tabela": "exemplo-hub-prd.trusted_vendas.pedido",
+   "veredito": "VALIDADO",
+   "referencia": "relatorio de vendas de exemplo",
+   "data": "10/12/2026"
+  },
+  {
+   "tabela": "exemplo-hub-prd.ref_vendas.relatorio_dia",
+   "veredito": "VALIDADO",
+   "referencia": "extrato de exemplo",
+   "data": "10/12/2026"
+  }
  ]
 }

@@ -87,9 +87,11 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
 7. Rastreio de tabelas do GCP (regra do dono de 13/12/2026): toda tabela localizada no trabalho é documentada, validada e
    registrada, e a pipeline a ser agendada é o próprio pacote (orquestração, frescor e, em cada forma, uma verificação que
    bloqueia e compara o objeto com a origem). O GAP (`lacunas`: o que falta, dono, próximo passo) explica o que falta e não
-   dispensa nenhum passo; NÃO VALIDADO exige GAP da tabela. A evidência da validação é um arquivo de `evidencias/` com o
-   sha256 e um trecho com o nome da tabela e o veredito. A declaração `rastreio` (completo, quem, data) afirma que nenhuma
-   tabela localizada ficou fora de `origens` e `auxiliares`. O `verificar` devolve `rastreio_tabelas`: FALHA dá rc 1.
+   dispensa nenhum passo; NÃO VALIDADO exige GAP da tabela. A evidência da validação é um JSON de `evidencias/`, com o
+   sha256, cuja lista `rastreio` tem um registro por tabela (nome qualificado, veredito, referência e data iguais aos
+   declarados). Todo SQL do pacote termina em `.prd.sql` ou `.dev.sql`. A declaração `rastreio` (completo, quem, data)
+   afirma que nenhuma tabela localizada ficou fora de `origens` e `auxiliares`. O `verificar` devolve `rastreio_tabelas`:
+   FALHA dá rc 1.
 
 ## Saída ao dono
 

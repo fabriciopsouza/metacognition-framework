@@ -179,8 +179,7 @@
     "data": "10/12/2026",
     "evidencia": {
      "arquivo": "evidencias/execucao.json",
-     "sha256": "",
-     "chave": "pedido: VALIDADO contra o relatorio de vendas de exemplo"
+     "sha256": ""
     }
    },
    "registro": {
@@ -894,8 +893,7 @@
     "data": "10/12/2026",
     "evidencia": {
      "arquivo": "evidencias/execucao.json",
-     "sha256": "",
-     "chave": "relatorio_dia: VALIDADO contra o extrato de exemplo"
+     "sha256": ""
     }
    },
    "registro": {
