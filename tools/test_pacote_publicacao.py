@@ -940,6 +940,20 @@ try:
 except OSError:
     print("SKIP Q9-04 hard link indisponível neste sistema de arquivos")
 
+# rodada 10 do momento 3: teste por classe (palavra não reservada ou literal antes de FROM e JOIN)
+classe_ok = []
+for antes_kw in ("1 AS delete", "delete", "x.delete", "1 offset", "safe", "1.", "3.", "1 AS `delete`"):
+    for forma_sql in ("EXISTS (SELECT {a} FROM `outro-proj.ds.tab`)", "EXISTS (SELECT {a} FROM `{origem}.pedido` AS x JOIN `outro-proj.ds.tab` AS y ON TRUE)"):
+        sql = "SELECT\n  {colunas}\n" + ORIG + " WHERE " + forma_sql.replace("{a}", antes_kw)
+        try:
+            r, _ = ensaio(mut_m=regra(sql))
+            classe_ok.append("P03" in falhas(r))
+        except kit.ErroUso:
+            classe_ok.append(True)
+confere(all(classe_ok), "Q10-01/02 classe: palavra não reservada ou literal antes de FROM ou JOIN não esconde leitura", classe_ok)
+r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\n" + ORIG + " JOIN `{origem}.pedido` AS u ON e.loja = ['a', 'b'][OFFSET(0)]"))
+confere(falhas(r) == [], "Q10-03 colchete na condição do JOIN não vira fonte", falhas(r))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

@@ -94,7 +94,7 @@ TOKEN = re.compile(
     r"|(?P<com>--[^\r\n]*|\#[^\r\n]*|/\*.*?\*/)"  # comentário de linha termina em \r ou \n, como no BigQuery
     r"|(?P<str>" + _TEXTO + ")"
     r"|(?P<crase>`[^`\n]*`)"
-    r"|(?P<num>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
+    r"|(?P<num>\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)"  # 1. e 3. são números (FLOAT64)
     r"|(?P<id>[A-Za-z_]\w*)"
     r"|(?P<op>\|>|<>|!=|<=|>=|\|\||.)", re.S)
 
@@ -184,6 +184,11 @@ def leituras(sql):
         topo = pilha[-1]
         if (tipo, v) == ("op", ";"):
             pilha, esperando = [{"select": False, "from": False, "apelidos": set()}], False
+        elif (tipo, v) == ("op", "["):
+            pilha.append({"select": False, "from": False, "apelidos": set(), "colchete": True})
+        elif (tipo, v) == ("op", "]"):
+            if len(pilha) > 1 and pilha[-1].get("colchete"):
+                pilha.pop()
         elif (tipo, v) == ("op", "("):
             if esperando and not apos_unnest:
                 prox = toks[i + 1] if i + 1 < len(toks) else ("", "")
@@ -228,7 +233,8 @@ def leituras(sql):
             topo["apelidos"] = set()  # cada ramo de uma consulta composta tem os seus apelidos
         elif tipo == "id" and V == "FROM":
             antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
-            if antes in ("DISTINCT", "DELETE") or (not topo["select"] and topo.get("funcao")):
+            abre_instrucao = i < 2 or toks[i - 2] == ("op", ";")
+            if antes == "DISTINCT" or (antes == "DELETE" and abre_instrucao) or (not topo["select"] and topo.get("funcao")):
                 pass  # IS DISTINCT FROM, DELETE FROM, EXTRACT(... FROM ...): não é leitura de consulta
             elif topo["select"]:
                 topo["from"], esperando = True, True

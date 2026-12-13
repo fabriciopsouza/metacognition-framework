@@ -35,7 +35,8 @@ corrigidos com teste; CASE sem ELSE passa a contar o NULL implícito; limites de
 UNNEST (caminho de três partes é leitura), nome de função conta como coluna em UNNEST. r7 Codex REPROVADO (1 alto: subconsulta de fonte herdava apelido lateral;
 2 médios: FROM de EXTRACT com WEEK(MONDAY) e FROM sem SELECT no início de escopo), corrigidos com teste. r8 Sonnet REPROVADO (1 médio: FROM de função por lista negra), corrigido por lista
 branca, com teste. r9 Codex REPROVADO (4 altos: tabela alheia no próprio dataset, campo homônimo de palavra-chave
-depois de ponto, gravação por hard link), corrigidos com teste. r10 Sonnet.
+depois de ponto, gravação por hard link), corrigidos com teste. r10 Sonnet REPROVADO (2 altos: `delete` sem ponto e
+literal `1.` antes de FROM), corrigidos com teste por classe (palavras não reservadas e literais antes de FROM e JOIN). r11 Codex.
 
 ## 1. Objetivo
 
