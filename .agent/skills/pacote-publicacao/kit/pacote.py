@@ -1355,7 +1355,7 @@ class Pacote:
         for raiz, _d, fs in os.walk(self.raiz):
             for f in fs:
                 rel = os.path.relpath(os.path.join(raiz, f), self.raiz).replace(os.sep, "/")
-                if not rel.lower().endswith(".sql") or rel.startswith("evidencias/"):
+                if not rel.lower().endswith(".sql"):
                     continue
                 if amb and not (f".{amb}.sql" in rel or (amb == "prd" and rel == "sql/00_pre_requisitos_acesso.sql")):
                     continue
@@ -1523,17 +1523,26 @@ def v_sem_replica(p, r):
     if not str(pr.get("regra", "")).strip():
         return "FALHA", "produto sem regra"
     try:
-        muda = transforma(p.ctx("prd").regra())
+        sql_regra = p.ctx("prd").regra()
+        muda = transforma(sql_regra)
+        toks = lexico(sql_regra)
     except ErroLexico as e:
         return "FALHA", f"regra_sql ilegível: {e}"
+    ctes = [toks[k][1].strip("`").lower() for k in range(len(toks) - 2)
+            if toks[k][0] in ("id", "crase") and toks[k + 1][0] == "id" and toks[k + 1][1].upper() == "AS" and toks[k + 2] == ("op", "(")
+            and not (k and toks[k - 1][0] == "id" and toks[k - 1][1].upper() == "WINDOW")]
+    usos = [x[1].strip("`").lower() for x in toks if x[0] in ("id", "crase")]
+    nao_usadas = sorted({c for c in ctes if usos.count(c) < 2})
+    if nao_usadas:
+        return "FALHA", "CTE declarada e não usada na regra (a transformação dela não chega ao resultado): " + ", ".join(nao_usadas)
     if not muda:
         return "FALHA", "o SQL do objeto não transforma a origem (réplica)"
     cod = pr.get("verificacao_regra")
-    contrato = {c for f in p.m["formas"] for c in p.m["conferencia"]["contrato"][f]}
     cobertos = {c for s in p.m.get("sabotagens", []) for c in s.get("verificacoes", [])}
-    bloqueia = {v["codigo"] for v in p.m["conferencia"]["verificacoes"] if v.get("modo") == "bloqueia"}
-    if cod not in contrato or cod not in cobertos or cod not in bloqueia:
-        return "FALHA", "verificacao_regra ausente do contrato, sem sabotagem ou que não bloqueia"
+    for forma in p.m["formas"]:
+        bloqueia = {v["codigo"] for v in p.m["conferencia"]["verificacoes"] if v.get("modo") == "bloqueia" and forma in v.get("formas", [])}
+        if cod not in p.m["conferencia"]["contrato"][forma] or cod not in cobertos or cod not in bloqueia:
+            return "FALHA", f"forma {forma}: verificacao_regra ausente do contrato, sem sabotagem ou que não bloqueia"
     return "PASSA", ""
 
 
@@ -1577,8 +1586,8 @@ def v_origem_tabela_fisica(p, r):
         meds = [x for x in p.m.get("medicoes", []) if x.get("origem") == o["tabela"] and x.get("conta") == "publicadora"
                 and x.get("ambiente") == "prd"]
         tipos = {str((x.get("resultado") or {}).get("tipo_fisico", "")).upper() for x in meds}
-        if "VIEW" in tipos:
-            return "FALHA", f"origem {o['tabela']} medida como VIEW pela conta publicadora"
+        if tipos - {"BASE TABLE"}:
+            return "FALHA", f"origem {o['tabela']} medida pela conta publicadora como {', '.join(sorted(tipos - {'BASE TABLE'}))}"
         if "BASE TABLE" in tipos:
             continue
         if f"WHEN '{o['tabela']}'" in p0 and "BASE TABLE" in p0 and f"`{c.src}.{o['tabela']}`" in p0:
@@ -1909,10 +1918,11 @@ def ordem_da_janela(regra_sql):
 
 def v_contrato_codigos(p, r):
     conf = p.m["conferencia"]
-    cats = {v.get("categoria") for v in conf["verificacoes"] if v.get("modo") == "bloqueia"}
-    falta = [c for c in p.perfil["conferencia"]["categorias_obrigatorias"] if c not in cats]
-    if falta:
-        return "FALHA", "conferência sem as categorias " + ", ".join(falta)
+    for forma in p.m["formas"]:
+        cats = {v.get("categoria") for v in conf["verificacoes"] if v.get("modo") == "bloqueia" and forma in v.get("formas", [])}
+        falta = [c for c in p.perfil["conferencia"]["categorias_obrigatorias"] if c not in cats]
+        if falta:
+            return "FALHA", f"forma {forma}: conferência sem as categorias " + ", ".join(falta)
     for amb in p.m["ambientes"]:
         c = p.ctx(amb)
         for forma in c.formas:

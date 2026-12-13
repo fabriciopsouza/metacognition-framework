@@ -43,7 +43,9 @@ corrigidos com teste. D-16, pela opção de
 menor risco, fecha a classe de visibilidade de apelidos (r4, r5, r7, r13): todo nome com ponto em posição de fonte é tabela;
 array de coluna se lê só com UNNEST(...) (falso positivo possível em SQL válido, do lado seguro, com remédio declarado na
 SKILL.md); com ela, o rastreio de apelidos saiu do kit. r14 Sonnet: nenhum dano real; só código morto de apelido (médio),
-removido sem mudança de comportamento. r15 Codex (confirmação).
+removido sem mudança de comportamento. r15 Codex: remoção sem regressão; 4 altos novos fora do inventário de
+leituras (CTE não usada, categorias e regra por forma, tipo físico diferente de BASE TABLE, SQL em evidências), corrigidos com
+teste. r16 Sonnet.
 
 ## 1. Objetivo
 

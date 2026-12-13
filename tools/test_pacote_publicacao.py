@@ -887,7 +887,7 @@ for nome, sql in (("Q6-01 ';' depois de \\r em comentário", "SELECT\n  {colunas
     confere(rc_de(lambda: ensaio(mut_m=regra(sql))) == 2, f"{nome}: gerar recusa (rc 2)")
 for nome, kw, esperado in (
         ("Q6-01 leitura depois de \\r em comentário", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja <> 'x' -- c\r AND e.loja IN (SELECT loja FROM `outro-proj.ds.tab`)\n")}, ["P03"]),
-        ("Q6-02 FROM sem SELECT depois de WITH", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (WITH a AS (SELECT 1) FROM `outro-proj.ds.tab`)")}, ["P03"]),
+        ("Q6-02 FROM sem SELECT depois de WITH", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (WITH a AS (SELECT 1) FROM `outro-proj.ds.tab`)")}, ["P01", "P03"]),  # a CTE a também não é usada
         ("Q6-03 CASE sem ELSE transforma", {"mut_m": identidade("CASE WHEN e.loja = 'x' THEN e.loja END")}, [])):
     try:
         r, _ = ensaio(**kw)
@@ -1006,6 +1006,32 @@ for nome, sql, esperado in (
     except kit.ErroUso as e:
         obtido = f"ErroUso: {e}"
     confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+
+# rodada 15 do momento 3
+def so_f1_em_a(m):
+    m["conferencia"]["verificacoes"] = [v for v in m["conferencia"]["verificacoes"] if v["codigo"] != "V9"]
+    for v in m["conferencia"]["verificacoes"]:
+        v["formas"] = [f for f in v["formas"] if f != "A"]
+    m["conferencia"]["contrato"]["A"] = ["F1"]
+    m["sabotagens"] = [s for s in m["sabotagens"] if s["verificacoes"] != ["V9"]]
+
+
+for nome, kw, esperado in (
+        ("Q15-01 CTE não usada não conta como transformação", {"mut_m": regra("WITH auxiliar AS (SELECT COUNT(*) AS n FROM `{origem}.pedido`)\nSELECT\n  {colunas}\n" + ORIG)}, ["P01"]),
+        ("Q15-03 medição como MATERIALIZED VIEW reprova", {"mut_m": lambda m: m["medicoes"][0]["resultado"].update(tipo_fisico="MATERIALIZED VIEW")}, ["P03"]),
+        ("Q15-04 SQL extra em evidencias reprova", {"mut_gerado": lambda out: gravar(os.path.join(out, "evidencias", "extra.sql"), "SELECT 1;\n")}, ["P22"])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+try:
+    r, _ = ensaio(mut_m=so_f1_em_a)
+    obtido = falhas(r)
+except kit.ErroUso as e:
+    obtido = f"ErroUso: {e}"
+confere("P01" in obtido and "P15" in obtido, "Q15-02 forma A só com F1 reprova a regra do produto e as categorias", obtido)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
