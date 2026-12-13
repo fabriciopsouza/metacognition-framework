@@ -11,6 +11,7 @@ Uso:
     python pacote.py gerar <manifesto.json> <saida> (--perfil <perfil.json> | --biblioteca <raiz> --publicador <slug>)
     python pacote.py medir-sql <manifesto.json> [--ambiente prd]
     python pacote.py verificar <pacote> (--perfil <perfil.json> | --biblioteca <raiz> --publicador <slug>) [--gravar-et]
+    python pacote.py hash <script.sql>        (sha256 do SQL executado, para a prova; gravar no momento da execução)
     python pacote.py comparar --gerado <pasta> --git <repo> --ref <commit> --politica <politica.json> [--mutacao <lista>]
 rc: 0 passa; 1 reprova (verificar com FALHA, comparar com diferença fora da política); 2 erro de uso ou entrada.
 """
@@ -546,7 +547,7 @@ def checklist_envio(m, perfil):
     codigo = m["pacote"]["codigo"]
     passos = [
         (PASSOS_ENVIO[0], "1) Rode `pacote.py verificar` com o perfil do publicador. 2) Abra o JSON da saída.",
-         "rc 0 e a lista de falhas vazia"),
+         "rc 0 (falhas e historicas vazias)"),
         (PASSOS_ENVIO[1], "1) Abra a seção de pendências do README. 2) Confira o dono e o prazo de cada uma.",
          "nenhuma pendência sem dono ou prazo"),
         (PASSOS_ENVIO[2], "1) Rode as consultas de medição na data do envio. 2) Atualize os números do README e da ET.",
@@ -724,11 +725,14 @@ def comparar(gerado, repo, ref, politica):
                 achados.append(f"{nome}: difere além das trocas declaradas")
         elif classe == "secoes":
             a, b = secoes_md(orig.decode("utf-8")), secoes_md(novo.decode("utf-8"))
-            livres = set(regra["secoes"])
-            if [t for t, _ in a] != [t for t, _ in b]:
-                achados.append(f"{nome}: títulos de seção diferentes")
+            novas, livres = set(regra.get("novas", [])), set(regra.get("livres", []))
+            if any(t in novas for t, _ in a):
+                achados.append(f"{nome}: seção declarada nova já existe no original")
+            b_comuns = [(t, x) for t, x in b if t not in novas]
+            if [t for t, _ in a] != [t for t, _ in b_comuns] or len(b) - len(b_comuns) != len(novas):
+                achados.append(f"{nome}: títulos de seção diferentes dos declarados")
             else:
-                for (t, x), (_t, y) in zip(a, b):
+                for (t, x), (_t, y) in zip(a, b_comuns):
                     if x != y and t not in livres:
                         achados.append(f"{nome}: seção não declarada difere: {t!r}")
         else:
@@ -778,6 +782,8 @@ def main(argv=None):
     v.add_argument("--biblioteca")
     v.add_argument("--publicador")
     v.add_argument("--gravar-et", action="store_true")
+    hs = sp.add_parser("hash")
+    hs.add_argument("arquivo")
     c = sp.add_parser("comparar")
     c.add_argument("--gerado", required=True)
     c.add_argument("--git", required=True)
@@ -806,7 +812,10 @@ def main(argv=None):
             res = verificar(a.pacote, perfil, a.manifesto, a.gravar_et)
             res["perfil"] = cam
             print(json.dumps(res, ensure_ascii=False, indent=1))
-            return 1 if res["falhas"] else 0
+            return 1 if res["falhas"] or res["historicas"] else 0
+        if a.cmd == "hash":
+            print(sha256_arquivo(a.arquivo))
+            return 0
         if a.cmd == "comparar":
             achados = comparar(a.gerado, a.git, a.ref, a.politica)
             print(json.dumps({"diferencas_fora_da_politica": achados}, ensure_ascii=False, indent=1))
@@ -820,7 +829,8 @@ def main(argv=None):
 # ---------------------------------------------------------------- perfil: validação e piso
 
 PISO = ["produto_declarado", "sem_replica", "origem_tabela_fisica", "descricao_colunas", "rotulos", "carga_assert",
-        "contrato_codigos", "guarda_objeto", "sabotagem_por_verificacao", "email_codigo", "checklist_envio"]
+        "contrato_codigos", "guarda_objeto", "sabotagem_por_verificacao", "email_codigo", "checklist_envio", "pk_sufixo",
+        "sem_decisao_do_publicador", "sql_regerado"]
 EXIGE = {  # seções do perfil que cada verificador lê
     "pk_sufixo": ["nomes"], "indicador_bool": ["nomes"], "nomes_padrao": ["nomes"], "view_prefixo": ["nomes"],
     "descricao_colunas": ["descricao"], "rotulos": ["rotulos"], "origens_permitidas": ["origens"],
@@ -885,7 +895,7 @@ class Pacote:
         return os.path.isfile(self.caminho(rel))
 
     def ler(self, rel):
-        with open(self.caminho(rel), encoding="utf-8") as fh:
+        with open(self.caminho(rel), encoding="utf-8", newline="") as fh:
             return fh.read()
 
     def sqls(self, amb=None):
@@ -927,6 +937,8 @@ def ler_prova(p, prova, leitores):
     if not prova.get("script") or not p.existe(prova["script"]):
         return None, f"script da prova ausente: {prova.get('script')}"
     if prova.get("historica") is True:
+        if not str((p.m.get("pacote") or {}).get("historico_de", "")).strip():
+            return None, "prova histórica sem pacote.historico_de (só pacote anterior ao kit, regerado para prova)"
         p.historicas.add(prova.get("caso") or prova["chave"])
     elif prova.get("sha256") != sha256_arquivo(p.caminho(prova["script"])):
         return None, f"hash do script diferente do executado (ou ausente): {prova['script']}"
@@ -967,6 +979,11 @@ def prova_acao(valor, leitor, forma, esperada):
     return False
 
 
+def script_admissivel(prova, aceitos):
+    """O script da prova tem de ser um dos que a obrigação admite (caminho normalizado entre dev e prd)."""
+    return norm_script(prova.get("script", "")) in {norm_script(x) for x in aceitos}
+
+
 def chave_unica_de_prova(p, todas):
     """A mesma chave de arquivo não prova dois casos."""
     vistos, rep = {}, []
@@ -995,7 +1012,8 @@ def norm_titulo(t):
 
 NEUTRO = [re.compile(r"\bWHERE\s+TRUE\b", re.I), re.compile(r"\bWHERE\s+(\d+|'[^']*')\s*=\s*\1\b", re.I),
           re.compile(r"\bCASE\s+WHEN\s+TRUE\s+THEN\b", re.I)]
-TRANSFORMA = re.compile(r"\bOVER\s*\(|\bGROUP\s+BY\b|\bJOIN\b|\bWHERE\b|\bUNION\b|\bCASE\b|\bQUALIFY\b|\bDISTINCT\b", re.I)
+TRANSFORMA = re.compile(r"\bOVER\s*\(|\bGROUP\s+BY\b|\bJOIN\b|\bWHERE\b|\bUNION\b|\bCASE\b|\bQUALIFY\b|\bDISTINCT\b|"
+                        r"\b(?:SUM|COUNT|AVG|MIN|MAX|LOGICAL_OR|LOGICAL_AND|ARRAY_AGG|STRING_AGG)\s*\(", re.I)
 
 
 def v_produto_declarado(p, r):
@@ -1341,8 +1359,10 @@ def v_carga_assert(p, r):
         if erro:
             return "FALHA", erro
         caso = pr.get("caso")
+        if not script_admissivel(pr, [f"carga/{a}_forma_B/01_carga.{a}.sql" for a in p.m["ambientes"]]):
+            return "FALHA", f"prova de carga com script fora da carga da forma B: {pr.get('script')}"
         if caso in casos and pr.get("leitor") == "erro_aborta" and prova_aborta(val, "erro_aborta") \
-                and casos[caso] in str(val.get("erro", "")):
+                and any(x in str(val.get("erro", "")) for x in casos[caso]):
             ok.add(caso)
     rep = chave_unica_de_prova(p, [(pr.get("caso"), pr) for pr in provas])
     if rep:
@@ -1400,8 +1420,9 @@ def v_contrato_codigos(p, r):
 
 RAMOS = [0, 1, 2, 3, 4, 5, 6]
 # trecho da mensagem do ASSERT (gerada pelo kit, sql_carga) que cada caso de prova da carga tem de mostrar
-CASOS_CARGA = {"carga_chave_repetida": "chave repetida ou nula", "carga_chave_trocada": "chaves diferentes das da origem",
-               "carga_origem_vazia": "origem vazia"}
+CASOS_CARGA = {"carga_chave_repetida": ("chave repetida ou nula",), "carga_chave_trocada": ("chaves diferentes das da origem",),
+               # regra que agrega sem grupo devolve uma linha com a origem vazia: quem aborta é o ASSERT do conjunto de chaves
+               "carga_origem_vazia": ("origem vazia", "chaves diferentes das da origem")}
 
 
 def v_disparo(p, r):
@@ -1425,6 +1446,12 @@ def v_disparo(p, r):
             ok = False
             for pr in provas:
                 if pr.get("ramo") == ramo and forma in pr.get("formas", []):
+                    if pr.get("leitor") == "acao" and len(pr.get("formas", [])) != 1:
+                        return "FALHA", f"prova de ação em texto vale para uma forma só: {pr.get('caso')}"
+                    decide = {"A": "00_decide_conferencia", "B": "00_decide_carga"}
+                    aceitos = [f"carga/{a}_forma_{f}/{decide[f]}.{a}.sql" for a in p.m["ambientes"] for f in pr.get("formas", [])]
+                    if not script_admissivel(pr, aceitos):
+                        return "FALHA", f"prova do disparo com script fora do disparo da forma: {pr.get('script')}"
                     val, erro = ler_prova(p, pr, {"acao_por_forma", "acao"})
                     if erro:
                         return "FALHA", erro
@@ -1477,6 +1504,11 @@ def v_sabotagem_por_verificacao(p, r):
     for s in p.m.get("sabotagens", []):
         for pr in s.get("provas", []):
             todas.append((pr.get("caso"), pr))
+            forma = pr.get("forma")
+            conf = {"A": "03A_conferencia_view", "B": "03B_conferencia_tabela"}
+            if forma not in conf or forma not in p.m["formas"] or not script_admissivel(
+                    pr, [f"sql/{a}/{conf[forma]}.{a}.sql" for a in p.m["ambientes"]]):
+                return "FALHA", f"prova de sabotagem com forma ou script fora da conferência da forma: {pr.get('caso')}"
             val, erro = ler_prova(p, pr, {"lista_codigos", "mapa_status"})
             if erro:
                 return "FALHA", erro
@@ -1547,6 +1579,21 @@ def runbook():
                                          "runbook_analise.py"))
 
 
+def v_sql_regerado(p, r):
+    """Todo SQL do pacote é o regerado do manifesto do pacote: edição à mão depois do `gerar` reprova."""
+    esperado = {k: v for k, v in arquivos_do_pacote(p.m, p.perfil).items() if k.endswith(".sql")}
+    atuais = p.sqls()
+    fora = sorted(set(atuais) - set(esperado))
+    if fora:
+        return "FALHA", "SQL que o manifesto não gera: " + ", ".join(fora[:3])
+    for rel, txt in sorted(esperado.items()):
+        if rel not in atuais:
+            return "FALHA", f"SQL ausente: {rel}"
+        if atuais[rel] != txt:
+            return "FALHA", f"SQL diferente do regerado do manifesto: {rel}"
+    return "PASSA", ""
+
+
 def v_checklist_envio(p, r):
     if not p.existe("checklist-envio.json") or not p.existe("checklist-envio.xlsx"):
         return "FALHA", "checklist de envio (json ou xlsx) ausente"
@@ -1582,7 +1629,7 @@ VERIFICADORES = {
     "sem_decisao_do_publicador": v_sem_decisao_do_publicador, "email_codigo": v_email_codigo,
     "carga_assert": v_carga_assert, "contrato_codigos": v_contrato_codigos, "disparo": v_disparo,
     "guarda_objeto": v_guarda_objeto, "sabotagem_por_verificacao": v_sabotagem_por_verificacao,
-    "molde_secoes": v_molde_secoes, "checklist_envio": v_checklist_envio,
+    "molde_secoes": v_molde_secoes, "checklist_envio": v_checklist_envio, "sql_regerado": v_sql_regerado,
 }
 
 

@@ -204,7 +204,7 @@ for nome, kw, esperado in (("S1 chave sem o sufixo", {"mut_m": s1}, ["P05"]),
                            ("S4 management com sublinhado", {"mut_m": s4}, ["P09"]),
                            ("S5 objeto que replica a origem", {"mut_m": s5}, ["P01"]),
                            ("S6 origem medida como view", {"mut_m": s6}, ["P03"]),
-                           ("S7 carga sem ASSERT", {"mut_gerado": s7}, ["P14"]),
+                           ("S7 carga sem ASSERT", {"mut_gerado": s7}, ["P14", "P22"]),
                            ("S8 verificação bloqueante sem sabotagem", {"mut_m": s8}, ["P18"])):
     r, _ = ensaio(**kw)
     confere(falhas(r) == esperado, f"A2 {nome} -> {esperado}", falhas(r))
@@ -284,7 +284,7 @@ casos = [
                                                 .update(obtido="(SELECT COUNT(*) FROM exemplo-hub-prd.trusted_vendas.outra)")}, ["P03"]),
     ("P04 view sem o prefixo", {"mut_m": view_sem_prefixo}, ["P04"]),
     ("P07 qualificador fora da lista", {"mut_m": lambda m: col(m, "vdia_val_venda").update(nome="vdia_val_xyz_venda")}, ["P07"]),
-    ("P09 rótulo diferente só na DDL", {"mut_gerado": troca_arquivo("sql/dev/00_dataset_rf_vendas.dev.sql", "'cc0001'", "'cc0002'")}, ["P09"]),
+    ("P09 rótulo diferente só na DDL", {"mut_gerado": troca_arquivo("sql/dev/00_dataset_rf_vendas.dev.sql", "'cc0001'", "'cc0002'")}, ["P09", "P22"]),
     ("P10 orquestração sem responsável", {"mut_m": lambda m: m["orquestracao"].update(dag_responsavel="")}, ["P10"]),
     ("P11 cadência sem classificação", {"mut_m": lambda m: m["frescor"]["cadencia"].update(classificacao="")}, ["P11"]),
     ("P12 origem de trabalho em produção", {"mut_m": lambda m: m["ambientes"]["prd"].update(origem="exemplo-hub-prd.vendas_kb")}, ["P12"]),
@@ -294,11 +294,11 @@ casos = [
     ("P20 texto depois do rodapé", {"mut_m": doc_texto("pedido/EMAIL.md", "Projeto exemplo-vendas\n", "Projeto exemplo-vendas\nAbraços.\n")}, ["P20"]),
     ("P20 código ausente do README", {"mut_m": doc_texto("README.md", "Pedido EXPKG-PED-20261213-01.", "Pedido sem código.")}, ["P20"]),
     ("P14 a mesma chave prova dois casos", {"mut_m": mesma_chave}, ["P14"]),
-    ("P15 código fora do contrato no SQL", {"mut_gerado": troca_arquivo("sql/prd/03B_conferencia_tabela.prd.sql", "SELECT 'V10' AS cod", "SELECT 'V11' AS cod")}, ["P15"]),
+    ("P15 código fora do contrato no SQL", {"mut_gerado": troca_arquivo("sql/prd/03B_conferencia_tabela.prd.sql", "SELECT 'V10' AS cod", "SELECT 'V11' AS cod")}, ["P15", "P22"]),
     ("P15 categoria obrigatória ausente", {"mut_m": sem_categoria}, ["P15"]),
     ("P16 ramo do disparo sem prova", {"mut_m": sem_ramo3}, ["P16"]),
     ("P17 guarda removida", {"mut_gerado": troca_arquivo("sql/dev/02_ft_venda_dia_conferencia.dev.sql", "RAISE USING MESSAGE = 'ABORTA: ft_venda_dia_conferencia existe",
-                                                         "SELECT 'sem guarda: ft_venda_dia_conferencia existe")}, ["P17"]),
+                                                         "SELECT 'sem guarda: ft_venda_dia_conferencia existe")}, ["P17", "P22"]),
     ("P18 leitor com tipo errado", {"mut_m": leitor_errado}, ["P18"]),
     ("P19 seção do molde ausente", {"mut_m": doc_texto("ET.md", "## 1. Objetivo\n\nPublicar a venda diária por loja.\n\n", "")}, ["P19"]),
     ("P19 bloco gerado congelado", {"mut_depois": troca_arquivo("README.md", "| V1 | chave unica |", "| V1 | chave texto livre |")}, ["P19"]),
@@ -315,7 +315,7 @@ for nome, kw, esperado in casos:
 
 # hash: SQL alterado depois da prova
 r, _ = ensaio(mut_m_depois=lambda m: None, mut_depois=troca_arquivo("carga/dev_forma_B/01_carga.dev.sql", "COMMIT TRANSACTION;", "COMMIT TRANSACTION; "))
-confere(falhas(r) == ["P14", "P17", "P19"], "evidência: SQL alterado depois da execução reprova (hash; a conformidade gravada fica desatualizada)", falhas(r))
+confere(falhas(r) == ["P14", "P17", "P19", "P22"], "evidência: SQL alterado depois da execução reprova (hash; regerado; a conformidade gravada fica desatualizada)", falhas(r))
 # prova histórica: aceita só como PASSA_HISTORICO
 
 
@@ -326,7 +326,44 @@ def historica(m):
 
 
 r, _ = ensaio(mut_m_depois=historica)
-confere(r["falhas"] == [] and r["historicas"] == ["P14"], "evidência histórica sai PASSA_HISTORICO, nunca PASSA", (r["falhas"], r["historicas"]))
+confere(r["falhas"] == ["P14"], "evidência histórica sem pacote.historico_de reprova", r["falhas"])
+r, _ = ensaio(mut_m=lambda m: m["pacote"].update(historico_de="abc1234"), mut_m_depois=historica)
+confere(r["falhas"] == [] and r["historicas"] == ["P14"], "evidência histórica com historico_de sai PASSA_HISTORICO, nunca PASSA", (r["falhas"], r["historicas"]))
+r, _ = ensaio(mut_gerado=troca_arquivo("sql/prd/01A_vw_venda_dia_loja.prd.sql", "FROM e;", "FROM `exemplo-hub-prd.trusted_vendas.pedido`;"))
+confere(falhas(r) == ["P22"], "SQL de prd editado à mão (réplica no corpo da view) reprova", falhas(r))
+EV2 = json.loads(EVID)
+EV2["c_vazia"]["erro"] = "ABORTA: chaves diferentes das da origem; carga desfeita"
+_ev_orig = EVID
+EVID = json.dumps(EV2)
+r, _ = ensaio(mut_m=lambda m: m.update(regra_sql="WITH e AS (\n  SELECT DATE(MAX(data_pedido)) AS dia, MAX(loja) AS loja, SUM(valor) AS valor_total, LOGICAL_OR(devolvido) AS tem_devolucao\n  FROM `{origem}.pedido`\n)\nSELECT\n  {colunas}\nFROM e"))
+EVID = _ev_orig
+confere(falhas(r) == [], "agregação sem grupo: origem vazia abortada pelo conjunto de chaves é prova válida", falhas(r))
+
+def sem_par_ramo2_a(m):
+    next(p for p in m["provas"]["disparo"] if p["ramo"] == 2)["formas"] = ["B"]
+
+
+def script_trocado(m):
+    next(p for p in m["provas"]["carga"] if p["caso"] == "carga_chave_trocada")["script"] = "sql/dev/02_ft_venda_dia_conferencia.dev.sql"
+
+
+def forma_trocada(m):
+    next(s for s in m["sabotagens"] if s["verificacoes"] == ["V1"])["provas"][0]["forma"] = "A"
+
+
+for nome, kw, esperado in (("P16 par ramo 2 x forma A sem prova", {"mut_m": sem_par_ramo2_a}, ["P16"]),
+                           ("P14 prova com o script de outro arquivo (hash recalculado)", {"mut_m": script_trocado}, ["P14"]),
+                           ("P18 prova com a forma trocada (hash recalculado)", {"mut_m": forma_trocada}, ["P18"]),
+                           ("P22 SQL a mais no pacote", {"mut_gerado": lambda out: gravar(os.path.join(out, "sql", "dev", "99_extra.dev.sql"), "SELECT 1;\n")}, ["P22"]),
+                           ("P22 SQL ausente do pacote", {"mut_gerado": lambda out: os.remove(os.path.join(out, "carga", "prd_forma_A", "00_decide_conferencia.prd.sql"))}, ["P16", "P22"])):
+    r, _ = ensaio(**kw)
+    confere(falhas(r) == esperado, f"regra: {nome} -> {esperado}", falhas(r))
+
+# rc do comando: PASSA_HISTORICO bloqueia (rc 1) mesmo sem FALHA
+_, OUT_H = ensaio(mut_m=lambda m: m["pacote"].update(historico_de="abc1234"), mut_m_depois=historica)
+q = subprocess.run([sys.executable, "-X", "utf8", KIT, "verificar", OUT_H, "--perfil", os.path.join(BIB, "governanca", "perfil-publicador-exemplo.json")],
+                   capture_output=True, text=True, encoding="utf-8")
+confere(q.returncode == 1 and json.loads(q.stdout)["falhas"] == [], "rc: PASSA_HISTORICO sem FALHA dá rc 1 (bloqueia o envio)", q.returncode)
 
 # ------------------------------------------------------------------ leitores: quatro casos cada
 L = [("lista_codigos", ["V1"], ["V2"], {"V1": "FALHA"}, "reprova", "V1"),
@@ -445,7 +482,7 @@ m2 = iniciado(bib=BIB2)
 confere(m2["perfil"]["versao"] == "2.0" and BASE["perfil"]["versao"] == "1.0", "A4 iniciar grava o perfil resolvido no manifesto",
         (m2["perfil"], BASE["perfil"]))
 r2, _ = ensaio(mut_m=lambda m: m.update(perfil=m2["perfil"]), perfil=P2)
-confere(falhas(r2) == ["P05"], "A4 o mesmo pacote com o perfil da outra biblioteca dá outro veredito", falhas(r2))
+confere(falhas(r2) == ["P05", "P07"], "A4 o mesmo pacote com o perfil da outra biblioteca dá outro veredito (sufixo da chave)", falhas(r2))
 
 
 def rc_de(fn):

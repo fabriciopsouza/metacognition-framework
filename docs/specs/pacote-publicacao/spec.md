@@ -1,6 +1,6 @@
 # Especificação: skill pacote-publicacao, kit de geradores e perfil do publicador
 
-Tarefa T-20261212-2339 (orquestrador multi-IA) · versão 6 · 13/12/2026 · faixa F2 (rota: risco irreversível por sinal de
+Tarefa T-20261212-2339 (orquestrador multi-IA) · versão 8 · 13/12/2026 · faixa F2 (rota: risco irreversível por sinal de
 nome; gate humano antes do merge) · autor Claude Opus 5.5.
 
 Momento 1: r1 Codex REPROVADO (24 achados); r2 Sonnet REPROVADO (11); r3 Codex REPROVADO (18). Depois da 3ª reprovação:
@@ -9,7 +9,14 @@ janela de 7 dias ou decisao do dono`. Redesenho (regra do dono: 3 reprovações 
 01/12/2026 autoriza mais rodadas): esta v4 separa a prova do mecanismo (CI, dado fictício, binária) da prova no pacote real
 (local), e classifica cada regra em ESTÁTICO, EVIDÊNCIA ou HUMANO, sem prometer semântica por heurística. r4 Sonnet
 REPROVADO (0 altos, 6 médios, 4 baixos; recomendação da QA: "só uma v5 pontual"); a v5 tratou os 10. r5 Codex REPROVADO (2 altos, 6 médios, 2 baixos; recomendação: "v6 pontual"); esta v6 trata os 10.
-Se a r6 reprovar, o laço para e vai ao dono (3 reprovações depois do redesenho). r6 Sonnet.
+Se a r6 reprovar, o laço para e vai ao dono (3 reprovações depois do redesenho). r6 Sonnet REPROVADO (1 alto, 2
+médios, 5 baixos). Laço parado e decisão levada ao dono; aplicada a ordem permanente dele ("seguir recomendado sempre",
+06/12/2026; 07/12/2026: com a trava de rodadas disparada, redesenhar pela opção de menor risco e seguir com uma rodada
+nova, sem perguntar): D-12 = v7 pontual e uma última rodada (r7 Codex); se ela deixar só médio ou baixo, a construção
+segue e os achados viram checklist do momento 3. r7 Codex REPROVADO (2 altos, 5 médios, 2 baixos, todos pontuais;
+"não recomendo redesenho"). D-13, pela mesma ordem permanente (menor risco e seguir): os 9 tratados nesta v8, no código e
+no canário (91 verificações); a construção segue e a revisão do momento 3 (Codex e Sonnet, revisor novo, com o código) fecha
+o que restar, sem nova rodada só da especificação.
 
 ## 1. Objetivo
 
@@ -87,7 +94,8 @@ Validação do perfil pelo kit (rc 2 se reprovar): `versao` e `publicador.slug` 
 cada regra com ao menos um verificador; `falhas` lista ids de regra do perfil; verificador conhecido ou `manual`; parâmetros obrigatórios de cada verificador
 presentes. Piso do kit (lições dos aprendizados, independente do publicador): o perfil tem de usar `produto_declarado`,
 `sem_replica`, `origem_tabela_fisica`, `descricao_colunas`, `rotulos`, `carga_assert`, `contrato_codigos`, `guarda_objeto`,
-`sabotagem_por_verificacao`, `email_codigo` e `checklist_envio`; faltando um, rc 2 com "perfil sem o piso".
+`sabotagem_por_verificacao`, `email_codigo`, `checklist_envio`, `pk_sufixo`, `sem_decisao_do_publicador` e `sql_regerado`;
+faltando um, rc 2 com "perfil sem o piso".
 
 ### 4.3 Kit `pacote.py` (biblioteca padrão; BigQuery é a única plataforma, limite declarado)
 
@@ -97,7 +105,8 @@ presentes. Piso do kit (lições dos aprendizados, independente do publicador): 
 | `resolver-perfil --biblioteca <raiz> --publicador <slug>` | acha `governanca/perfil-publicador-<slug>.json` e valida | caminho e versão; rc 2 como acima |
 | `gerar <manifesto> <saida> (--perfil \| --biblioteca --publicador)` | SQL, carga, disparos, P0, DE-PARA, documentos, cópia do manifesto, `checklist-envio.json` e o xlsx dele (por `tools/runbook_analise.py gerar` e `conferir` do framework; sem openpyxl, rc 2) | rc 0; recusa saída não vazia |
 | `medir-sql <manifesto> [--ambiente]` | SQL de medição: tipo físico, linhas, carimbo máximo por dia, nulos e repetição da chave natural | texto SQL; o resultado volta em `medicoes` com conta (papel), ambiente, data, consulta e resultado |
-| `verificar <pacote> (--perfil \| --biblioteca --publicador) [--gravar-et]` | roda cada regra do perfil | JSON por regra: nível, resultado (PASSA, FALHA, PENDENTE_PUBLICADOR, PASSA_COM_DESVIO), motivo; `falhas` = ids em FALHA, ordenados; rc 1 se houver FALHA |
+| `verificar <pacote> (--perfil \| --biblioteca --publicador) [--gravar-et]` | lê o `manifesto.json` do pacote (com as provas e os hashes) e roda cada regra do perfil | JSON por regra: nível, resultado (PASSA, FALHA, PENDENTE_PUBLICADOR, PASSA_COM_DESVIO, PASSA_HISTORICO), motivo; `falhas` = ids em FALHA, `historicas` = ids em PASSA_HISTORICO; rc 1 se houver FALHA ou PASSA_HISTORICO (bloqueia o envio) |
+| `hash <arquivo>` | sha256 do SQL executado, para a entrada da prova no `manifesto.json` do pacote, gravado no momento da execução | texto |
 | `comparar --gerado <pasta> --git <repo> --ref <commit> --politica <json>` | inventário fechado: blobs do commit ∪ arquivos gerados; classe por caminho | rc 0 só se todo caminho tem classe e a cumpre |
 
 Semântica das classes da política: `identico` (bytes iguais); `identico_salvo` (lista de trocas literais `[de, para, n]`;
@@ -113,13 +122,17 @@ código está `FALHA`), `erro_aborta` (objeto; `erro` começa por `ABORTA`, cont
 "objeto alheio intacto"), `acao_por_forma` (objeto `{A, B}`) e `acao` (texto), estes dois com a ação esperada fixada pelo kit
 por ramo (ramos 1 a 6 → `CARREGAR` na B e `CONFERIR` na A; ramo 0, normal → `AGUARDAR`). Trecho esperado de cada caso da
 carga, fixado pelo kit porque as mensagens do `ASSERT` são do kit: chave repetida → "chave repetida ou nula"; chave trocada
-→ "chaves diferentes das da origem"; origem vazia → "origem vazia". Arquivo ou chave ausente, tipo de valor errado ou leitor
-desconhecido: FALHA. Matriz obrigação × leitores aceitos: R14 carga → `erro_aborta`; R16 disparo → `acao_por_forma` ou
+→ "chaves diferentes das da origem"; origem vazia → "origem vazia" ou "chaves diferentes das da origem" (regra que agrega
+sem grupo devolve uma linha com a origem vazia; quem aborta é o `ASSERT` do conjunto de chaves; contraexemplo no CI). Arquivo ou chave ausente, tipo de valor errado ou leitor
+desconhecido: FALHA. Script admissível por obrigação (normalizado entre `dev` e `prd`): carga → a carga da forma B; disparo → o
+disparo de cada forma da prova (`acao` vale para uma forma só); sabotagem → a conferência da forma da prova; guarda → o
+próprio script alterador. Matriz obrigação × leitores aceitos: R14 carga → `erro_aborta`; R16 disparo → `acao_por_forma` ou
 `acao`; R17 guarda → `texto_aborta`, `erro_aborta` ou `verdadeiro` (este só para "objeto alheio intacto", junto de uma prova
 `ABORTA` do mesmo script); R18 sabotagem → `lista_codigos` ou `mapa_status`; leitor fora da matriz da obrigação: FALHA.
 
 Prova nova (de pacote que o kit gerou) traz `sha256` do SQL executado, igual ao sha256 do `script` no pacote; diferente ou
-ausente: FALHA. Prova histórica sem hash só é aceita com `historica: true`, e a regra que depende dela sai como
+ausente: FALHA. Prova histórica sem hash só é aceita com `historica: true` e com `pacote.historico_de: <commit>` no
+manifesto (pacote anterior ao kit, regerado para prova); sem esse campo, FALHA. A regra que depende dela sai como
 PASSA_HISTORICO no relatório local (A2-l), nunca como PASSA; no CI as provas do fixture levam hash e uma delas é testada
 com o SQL alterado depois da execução (reprova). Nível EVIDÊNCIA = consistência de forma e de vínculo (caso, forma,
 script, hash, arquivo, chave, valor esperado), não autenticidade: o JSON histórico não traz hash do script (o vínculo é o caminho do script, normalizado entre
@@ -151,11 +164,11 @@ publicador é regra local do dono (D-09).
 | (d) | `medir-sql`; tipo físico em produção pela conta publicadora (medição ou P0) | `medicoes` preenchidas |
 | (e) | manifesto e `gerar` (inclui o xlsx da checklist) | rc 0 |
 | (f) | carga, conferência e uma sabotagem por verificação com FALHA possível, executadas no desenvolvimento do projeto alvo pela regra dele; evidências no pacote | `provas` e `sabotagens` preenchidas |
-| (g) | e-mail curto com código: o solicitante decide, o publicador publica, pergunta só de fato; `verificar --gravar-et` | `verificar` sem FALHA |
+| (g) | e-mail curto com código: o solicitante decide, o publicador publica, pergunta só de fato; `verificar --gravar-et` | `verificar` rc 0 (nem FALHA nem PASSA_HISTORICO) |
 | (h) | checklist de envio preenchida pelo dono; envio só com frase literal do dono | passo de autorização marcado Feito |
 
-Passos da checklist (fixos no kit, nesta ordem; responsável; evidência; bloqueio): 1 VERIFICAR O PACOTE (agente; JSON do
-`verificar` sem FALHA; bloqueia os seguintes); 2 CONFERIR AS PENDÊNCIAS DECLARADAS (agente; cada uma com dono e prazo); 3
+Passos da checklist (fixos no kit, nesta ordem; responsável; evidência; bloqueio): 1 VERIFICAR O PACOTE (agente; `verificar`
+rc 0, falhas e históricas vazias; bloqueia os seguintes); 2 CONFERIR AS PENDÊNCIAS DECLARADAS (agente; cada uma com dono e prazo); 3
 REMEDIR OS NÚMEROS DO ENVIO (agente; números com a data do envio); 4 REVISAR O E-MAIL (dono; código e pergunta só de fato); 5
 OBTER A AUTORIZAÇÃO DO DONO (dono; frase literal registrada; bloqueia o 6); 6 ENVIAR O E-MAIL (dono); 7 REGISTRAR O ENVIO
 (agente; linha no registro de envio com o código).
@@ -182,10 +195,11 @@ Os ids R1 a R18 são os do perfil do cliente; no canário, o perfil fictício us
 | COM | `email_codigo` | ESTÁTICO | linha de assunto (marcador do perfil, `Re:` aceito) com `[<código>]` válido da regra 13, igual a `pacote.codigo` e com PROJ = `pacote.codigo_projeto`; o código completo também no README do pacote; a última linha não vazia do corpo (entre os separadores do perfil) é exatamente `Código: <mesmo código> · Projeto <nome_projeto>` | sequência do dia; PROJ registrado no projeto de origem; envio | rodapé divergente; texto depois do rodapé; código ausente do README; e-mail no formato do pacote de referência passa |
 | R14 | `carga_assert` | ESTÁTICO + EVIDÊNCIA | transação; substituição completa (`DELETE ... WHERE TRUE` e `INSERT` da regra); `ASSERT` antes do `COMMIT` para destino não vazio ("destino não vazio" não prova "origem não vazia" quando a regra agrega sem grupo; por isso a prova do caso origem vazia, executada com a origem vazia, é obrigatória e é ela que mostra o `ABORTA`), chave única e não nula e conjunto de chaves nos dois sentidos; nenhum `ASSERT TRUE`; três casos de prova distintos (chave repetida, chave trocada, origem vazia) com `erro_aborta` | execução | S7; a mesma chave para dois casos |
 | R15 | `contrato_codigos` | ESTÁTICO | `COB` com a lista do contrato, `res IN ('PASSA', 'FALHA', 'INFORMA') AND obt IS NOT NULL`, cada código uma vez e total igual; verificações com as categorias do perfil (cobertura, linha a linha, soma com não nulos); toda coluna da linha escolhida (`<alias>.<campo>`, fora a partição e o que a própria regra calcula) na ordenação da janela | — | código fora do contrato; categoria ausente |
-| R16 | `disparo` | ESTÁTICO + EVIDÊNCIA | seis ramos com a ação e `ELSE 'AGUARDAR'`; aprovação = `COB` PASSA e nenhuma FALHA; ramo da impressão com `IS DISTINCT FROM`; provas `acao_por_forma` dos ramos | execução | ramo ausente |
+| R16 | `disparo` | ESTÁTICO + EVIDÊNCIA | seis ramos com a ação e `ELSE 'AGUARDAR'`; aprovação = `COB` PASSA e nenhuma FALHA; ramo da impressão com `IS DISTINCT FROM`; prova para cada um dos 14 pares ramo (0 a 6) × forma presente | execução | ramo ausente |
 | R17 | `guarda_objeto` | ESTÁTICO + EVIDÊNCIA | guarda `ABORTA` de cada objeto alterado antes da primeira alteração em todo script; P0 com `BASE TABLE`; prova de objeto alheio intacto | execução | guarda removida |
 | R18 | `sabotagem_por_verificacao` | EVIDÊNCIA | toda verificação `bloqueia`, F1 e `COB` com sabotagem cuja prova (`lista_codigos` ou `mapa_status`) reprova o código; verificação `informa` isenta (declarada) | — | S8; leitor com tipo errado |
 | ET/EF | `molde_secoes` | ESTÁTICO | títulos de nível 1 do molde como subsequência ordenada (normalização: numeração, caixa, espaço em volta de `/`, hífen interno; variantes do perfil); extras só os permitidos; blocos gerados obrigatórios presentes e iguais ao regerado; bloco `conformidade` atual | aderência visual ao docx | seção ausente; bloco congelado |
+| SQL | `sql_regerado` | ESTÁTICO | o conjunto de caminhos dos SQL de `sql/` e `carga/` é igual ao regerado (SQL a mais ou ausente reprova) e cada SQL é igual, byte a byte, ao regerado do `manifesto.json` do pacote com o perfil em uso (edição à mão depois do `gerar` reprova); a mutação legítima de uma sabotagem do A2 feita no gerado reprova também aqui, e o esperado dela lista os dois ids | — | SQL de prd editado à mão (réplica no corpo da view) |
 | ENV | `checklist_envio` | ESTÁTICO | os 7 passos na ordem, o 5 antes do 6; xlsx presente e `runbook_analise.py conferir` rc 0 | marcação pelo dono | passo 5 removido |
 
 ## 6. Critério de aceite e prova
@@ -195,14 +209,14 @@ de referência e a biblioteca do cliente; saída em `manifesto/A1-RESULTADO.md` 
 
 | # | Onde | Prova (comando · esperado) |
 |---|---|---|
-| A1a | local | `gerar` do manifesto do pacote de referência; `comparar --git <pacote> --ref db0f6ea --politica manifesto/A1-POLITICA.json` · rc 0. Política escrita antes da execução, uma classe por caminho: dos 21 arquivos do gerador de referência, 20 `identico_salvo` com uma única troca literal cada (a menção ao gerador antigo na linha "Gerado por" dos 18 SQL de ambiente e do P0, e na linha de cabeçalho do DE-PARA md, trocada pela do kit; texto exato só na política do pacote) e o CSV `identico`; README e aceite `secoes` sem seção nova nem livre; ET `secoes` com as novas `## Anexo gerado: rótulos` e `## Anexo gerado: conformidade com o perfil`; EF `## Anexo gerado: verificações`; AVISO `## Anexo gerado: colunas`; e-mail v4 `identico`; `nao_regerado`: HISTORICO, DESENHO, e-mail v3, docx da ET (D-04), `evidencias/**`, `.gitignore`; `novo`: `manifesto.json`, `checklist-envio.json`, `checklist-envio.xlsx` |
+| A1a | local | `gerar` do manifesto do pacote de referência; cópia de `evidencias/**` do `db0f6ea`; `verificar --gravar-et` (a conformidade da ET sai com o resultado real das regras); `comparar --git <pacote> --ref db0f6ea --politica manifesto/A1-POLITICA.json` · rc 0. Política escrita antes da execução, uma classe por caminho: dos 21 arquivos do gerador de referência, 20 `identico_salvo` com uma única troca literal cada (a menção ao gerador antigo na linha "Gerado por" dos 18 SQL de ambiente e do P0, e na linha de cabeçalho do DE-PARA md, trocada pela do kit; texto exato só na política do pacote) e o CSV `identico`; README e aceite `secoes` sem seção nova nem livre; ET `secoes` com as novas `## Anexo gerado: rótulos` e `## Anexo gerado: conformidade com o perfil`; EF `## Anexo gerado: verificações`; AVISO `## Anexo gerado: colunas`; e-mail v4 `identico`; `nao_regerado`: HISTORICO, DESENHO, e-mail v3, docx da ET (D-04), `evidencias/**`, `.gitignore`; `novo`: `manifesto.json`, `checklist-envio.json`, `checklist-envio.xlsx` |
 | A1a-s | CI | comparador sobre um repositório git temporário fictício: arquivo a mais, arquivo ausente, byte alterado, troca com contagem errada, cópia de `nao_regerado` no gerado → rc 1 cada; caso limpo rc 0 |
 | A1b | local | três mutações numa cópia do manifesto, cada uma regerada e comparada arquivo a arquivo com o gerado sem mutação (`manifesto.json` fora da lista e conferido igual à entrada mutada; `checklist-envio.xlsx` fora da lista, porque o gerador de runbook grava a data de criação, e conferido por `runbook_analise.py conferir`): m1 descrição de uma coluna → exatamente as DDL da view e da tabela (dev e prd), DE-PARA md e csv, AVISO; m2 valor do rótulo `owner` → exatamente dataset, view, tabela, tabela de conferência e as duas conferências de dev e de prd, e a ET; m3 código de uma verificação (verificação, contrato e sabotagem) → exatamente as duas conferências de dev e de prd, README, EF e aceite |
-| A2 | CI | sequência de cada ensaio: `gerar` (do manifesto, mutado ou não) → mutação do gerado, só na S7 → provas com o hash dos SQL desse gerado → `verificar --gravar-et` (grava a conformidade mesmo com FALHA) → `verificar`. Pacote limpo: rc 0, `falhas` vazia. S1 a S8 (tabela abaixo): rc 1 e `falhas` exatamente `[<id>]`. Bloco de conformidade adulterado à mão depois do `--gravar-et`: teste à parte (reprova a regra do molde). Mais os testes de reprovação da seção 5 e quatro casos por leitor (positivo, valor incorreto, chave ausente, tipo errado) |
-| A2-l | local | relatório, não portão: o `verificar` com o perfil real no pacote de referência regerado mais `evidencias/` do `db0f6ea` é registrado como está (cada FALHA vira achado ao solicitante, sem ajustar esperado nem fabricar evidência); binário só o delta: cada S1 a S8 aplicada ao manifesto real (S2 com coluna nova `<prefixo>_ind_novo` STRING) acrescenta exatamente o seu id ao resultado registrado, ou, se o id já estava em FALHA na linha de base, o caso sai INCONCLUSIVO no relatório (a sensibilidade fica provada só no CI) |
+| A2 | CI | esperado de cada ensaio = o conjunto de ids da tabela S (S7 tem dois); sequência de cada ensaio: `gerar` (do manifesto, mutado ou não) → mutação do gerado, só na S7 → provas com o hash dos SQL desse gerado → `verificar --gravar-et` (grava a conformidade mesmo com FALHA) → `verificar`. Pacote limpo: rc 0, `falhas` vazia. S1 a S8 (tabela abaixo): rc 1 e `falhas` exatamente o conjunto da tabela. Bloco de conformidade adulterado à mão depois do `--gravar-et`: teste à parte (reprova a regra do molde). Mais os testes de reprovação da seção 5 e quatro casos por leitor (positivo, valor incorreto, chave ausente, tipo errado) |
+| A2-l | local | relatório, não portão: o `verificar` com o perfil real no pacote de referência regerado mais `evidencias/` do `db0f6ea` é registrado como está (cada FALHA vira achado ao solicitante, sem ajustar esperado nem fabricar evidência); binário só o delta: cada S1 a S8 aplicada como na tabela S (S7 no gerado, as demais no manifesto; S2 com coluna nova `<prefixo>_ind_novo` STRING) acrescenta exatamente o seu conjunto de ids ao resultado registrado (diferença de conjuntos), ou, se o id já estava em FALHA na linha de base, o caso sai INCONCLUSIVO no relatório (a sensibilidade fica provada só no CI) |
 | A3 | CI | arquivos novos do framework (skill, kit, canário, fixtures, especificação) sem casamento com `tools/sensitive-denylist.txt`; a pasta da skill também sem padrões de dataset e tabela concretos (`rw_`, `td_`, `rf_` seguidos de nome; `ft_`, `dm_`, `vw_`, `fn_` com duas partes; `projeto.dataset.tabela`) e sem e-mail; sabotagem por categoria numa cópia → reprova. Limite: pessoa fora da denylist não é pega no CI |
-| A3b | local | identificadores do perfil real e do manifesto (objetos, colunas, datasets, projetos, publicador, empresa, `pessoas`) ausentes dos arquivos novos, das linhas acrescentadas aos modificados (`git diff`), das mensagens de commit e do título e do corpo do PR. Identificador concreto = nome com `_`, `-` ou `.` de 4 ou mais caracteres, nome próprio da empresa, do publicador e das pessoas; termos do protocolo do kit (D-11) e palavras comuns do português ficam fora da comparação, listados no resultado |
-| A4 | CI | duas bibliotecas fictícias com o mesmo publicador e parâmetros diferentes (sufixo da chave; chaves com traço): `iniciar` grava perfis distintos no manifesto e `verificar` dá vereditos distintos para o mesmo pacote; o manifesto iniciado por uma biblioteca, verificado com o perfil da outra → rc 2 (versão divergente); biblioteca inexistente, sem perfil, perfil inválido (`regras` vazia, id repetido, sem verificador, verificador desconhecido) e perfil sem o piso → rc 2; hash da skill e do kit igual antes e depois. Canário estático da SKILL.md: comando de entrada = `iniciar --biblioteca --publicador`; nenhum caminho de perfil fixo em todo o texto; fases (a) a (h) na ordem; parada com perfil ausente; frase literal do dono antes de envio |
+| A3b | local | identificadores do perfil real e do manifesto (objetos, colunas, datasets, projetos, publicador, empresa, `pessoas`) ausentes dos arquivos novos, das linhas acrescentadas aos modificados (`git diff`), das mensagens de commit e do título e do corpo do PR. Identificador concreto = nome com `_`, `-` ou `.` de 4 ou mais caracteres, nome próprio da empresa, do publicador e das pessoas; termos do protocolo do kit (D-11) e palavras comuns do português ficam fora da comparação pela lista `a3b_isencoes` da política do pacote, fixada antes da execução |
+| A4 | CI | duas bibliotecas fictícias com o mesmo publicador e parâmetros diferentes (sufixo da chave; chaves com traço): `iniciar` grava perfis distintos no manifesto e `verificar` dá vereditos distintos para o mesmo pacote; o manifesto iniciado por uma biblioteca, verificado com o perfil da outra → rc 2 (versão divergente); manifesto sem `perfil` → rc 2; perfil com a mesma versão e conteúdo trocado (sha256 diferente) → rc 2; biblioteca inexistente, sem perfil, perfil inválido (`regras` vazia, id repetido, sem verificador, verificador desconhecido) e perfil sem o piso → rc 2; hash da skill e do kit igual antes e depois. Canário estático da SKILL.md: comando de entrada = `iniciar --biblioteca --publicador`; nenhum caminho de perfil fixo em todo o texto; fases (a) a (h) na ordem; parada com perfil ausente; frase literal do dono antes de envio |
 | A4-l | local | `resolver-perfil --biblioteca <biblioteca do cliente> --publicador <slug>` rc 0; o perfil real tem R1 a R18 com os verificadores da seção 5; `molde_secoes` passa nos títulos medidos da ET e da EF do pacote de referência |
 | A5 | CI e local | `gerar` produz o xlsx e `runbook_analise.py conferir` dá rc 0 (fixture e pacote de referência); sem o passo 5 → `verificar` reprova com o id de `checklist_envio` |
 
@@ -216,7 +230,7 @@ Sabotagens do A2 (mutação completa e regeneração válida, `gerar` rc 0, salv
 | S4 | manifesto | valor de `management` com `_` no lugar de `-`, em `rotulos.pares` e na conferência do cadastro | `rotulos` |
 | S5 | manifesto | `regra_sql` → `SELECT {colunas} FROM <origem>.<tabela> AS e WHERE TRUE`; `produto` mantido | `sem_replica` |
 | S6 | manifesto | medição da conta publicadora com `VIEW` para uma origem | `origem_tabela_fisica` |
-| S7 | gerado | em cada `01_carga.*.sql`, as três instruções `ASSERT` fora de comentário removidas inteiras (da linha que começa por `ASSERT` à linha da mensagem `AS '...';`) | `carga_assert` |
+| S7 | gerado | em cada `01_carga.*.sql`, as três instruções `ASSERT` fora de comentário removidas inteiras (da linha que começa por `ASSERT` à linha da mensagem `AS '...';`) | `carga_assert` e `sql_regerado` (o SQL deixou de ser o regerado) |
 | S8 | manifesto | sabotagem de uma verificação `bloqueia` removida | `sabotagem_por_verificacao` |
 
 Nenhuma escrita no GCP nesta construção.
@@ -248,14 +262,16 @@ no molde (D-04), execução no GCP, outra plataforma.
 | D-01 | onde mora o kit | pasta da skill; canário em `tools/` (descoberta do `run_canaries.py`) | autor |
 | D-02 | documentos | prosa autoral no manifesto e blocos gerados obrigatórios e regerados na verificação; A1b prova a derivação em todos os documentos | autor |
 | D-03 | manifesto do pacote de referência | no repositório do pacote, só acréscimo | autor |
-| D-04 | docx da ET | fora nesta entrega; o gerador do projeto segue gerando o docx da ET md | dono (recomendação: aceitar; débito) |
+| D-04 | docx da ET | fora nesta entrega; o gerador do projeto segue gerando o docx da ET md; débito | dono, pela recomendação (ordem permanente) |
 | D-05 | checklist | gerador de runbook existente, fase "6 Implantação" | autor |
 | D-06 | plataforma | BigQuery | autor |
 | D-07 | linha "Gerado por" | aponta o kit; trocas declaradas em A1a | autor |
-| D-08 | token do publicador na denylist | não acrescentar (a denylist é do dono); A3b cobre | dono (recomendação: acrescentar) |
+| D-08 | token do publicador na denylist | não acrescentar: o nome real entraria no framework (r7, M3-29); a checagem local A3b, com os identificadores reais fora do framework, cobre | autor, pela recomendação da QA (menor risco); revertida a escolha da v7 |
 | D-09 | gatilho literal com o nome do publicador | regra local do dono, texto pronto: "Pacote ao publicador <nome> (ou "pacote <nome>"): carregar a skill pacote-publicacao com a biblioteca da empresa e o publicador <slug>" | dono (recomendação: acrescentar) |
 | D-10 | conformidade do pacote histórico | relatório medido (A2-l), não portão; FALHA vira achado ao solicitante | autor (redesenho da r3) |
-| D-11 | vocabulário do protocolo do kit (seção 4.3) | no kit, documentado na SKILL.md; o perfil parametriza só critérios do publicador | autor (simplicidade: o publicador não define o protocolo de conferência; mover para o perfil não muda nenhum critério) |
+| D-11 | vocabulário do protocolo do kit (seção 4.3) | no kit, documentado na SKILL.md; o perfil parametriza só critérios do publicador | dono, pela recomendação (ordem permanente "seguir recomendado sempre", 06/12/2026) |
+| D-13 | seguir depois da r7 | tratar os 9 achados no código e no canário e construir; o momento 3 revisa especificação e código juntos | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
+| D-12 | seguir depois da r6 | v7 pontual e r7 Codex; só médio ou baixo na r7: construir com os achados no checklist do momento 3 | dono, pela recomendação (mesma ordem; 07/12/2026: seguir sem perguntar) |
 
 ## 10. Tratamento das rodadas
 
@@ -275,7 +291,15 @@ M4-10 tautologias como HUMANO, `email` e `papeis` no manifesto, S7 fora de comen
 A2 e teste à parte do bloco adulterado · M3-20 hash do SQL em prova nova; histórica só no relatório (PASSA_HISTORICO) ·
 M3-21 vínculo obrigatório do perfil com sha256 · M3-22 matriz obrigação × leitores e quatro casos por leitor · M3-23 prova
 do caso origem vazia obrigatória · M3-24 20 `identico_salvo` e o CSV `identico` · M3-25 título do PR e identificador
-concreto · M3-26 código no README e rodapé como última linha · M3-27 INCONCLUSIVO · M3-28 histórico corrigido.
+concreto · M3-26 código no README e rodapé como última linha · M3-27 INCONCLUSIVO · M3-28 histórico corrigido. r6: M6-01 regra `sql_regerado` no piso e sabotagem de prd editado à mão · M6-02
+`historico_de` obrigatório e PASSA_HISTORICO bloqueante · M6-03 o `verificar` lê o `manifesto.json` do pacote; o hash
+entra na prova no momento da execução (`pacote.py hash`); o bloco do aceite não traz hash · M6-04 os dois casos no A4 ·
+M6-05 contraexemplo de agregação sem grupo · M6-06 isenções do A3b em arquivo do pacote de referência, fixadas antes ·
+M6-07 piso ampliado · M6-08 D-11 pela ordem permanente. r7: M3-29 D-08 revertida · M3-30 rc 1 com PASSA_HISTORICO, fase (g) e passo 1 exigem
+rc 0; teste do comando · M3-31 conjunto de caminhos antes dos bytes; testes de SQL a mais e ausente · M3-32 conjunto
+esperado por sabotagem e delta por conjuntos · M3-33 script admissível por obrigação; testes de script e forma trocados ·
+M3-34 A1a com `--gravar-et` antes da comparação · M3-35 14 pares; teste de um par ausente · M3-36 `a3b_isencoes` na
+política · M3-37 contagem.
 
 ## 11. Checklist dos princípios (coluna do autor)
 
@@ -283,6 +307,6 @@ concreto · M3-26 código no README e rodapé como última linha · M3-27 INCONC
 |---|---|
 | 1 | P1 pacote e gerador na `main` (CONFIRMADO, git); P2 o gerador reproduz o blob (CONFIRMADO, medição); P3 tipo físico em produção só a conta publicadora prova (CONFIRMADO, R3 e R17); P4 as evidências têm sete estruturas de valor e nenhum hash (CONFIRMADO, os dois arquivos lidos chave a chave em 13/12/2026; a v4 dizia quatro, corrigido pela r4); P5 os títulos do molde e da ET e EF do pacote (CONFIRMADO, docx e md lidos em 13/12/2026); P6 a conformidade histórica é desconhecida até medir (DESCONHECIDO; por isso D-10) |
 | 2 | um kit, biblioteca padrão, gerador de xlsx reaproveitado; o que o script não prova fica HUMANO, declarado; piso mantido |
-| 3 | listas da seção 3; pacote de referência só acréscimo; denylist intocada |
+| 3 | listas da seção 3 (10 arquivos no framework); pacote de referência só acréscimo; denylist intocada (D-08) |
 | 4 | A1a, A1a-s, A1b, A2, A3, A3b, A4, A4-l e A5 binários; A2-l relatório com delta binário |
 | 5 | D-04, D-08 e D-09 ao dono no fim; o resto pela recomendada |

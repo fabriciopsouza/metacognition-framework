@@ -1,47 +1,363 @@
 {
  "versao": "1.0",
  "nota": "Perfil FICTÍCIO de publicador, só para o canário tools/test_pacote_publicacao.py. Nenhum dado real.",
- "publicador": {"nome": "Publicador Exemplo", "slug": "exemplo", "papel": "publica e informa impedimento normativo; quem decide o desenho é o solicitante"},
- "plataforma": {"regiao": "us-central1"},
- "nomes": {"sufixo_chave": "_chv_ide", "marcador_indicador": "_ind_", "tipo_indicador": "BOOL", "prefixo_max": 4,
-           "prefixo_view": "vw_", "tipos": ["CHV", "COD", "DAT", "VAL", "IND", "NOM", "DSC", "TXT", "QTD"],
-           "qualificadores": ["DIA", "IDE", "VDA"], "ultima_excecoes": []},
- "descricao": {"min_caracteres": 20, "genericas": ["descricao da coluna", "campo"]},
- "rotulos": {"obrigatorios": ["name", "application", "management", "department", "owner", "environment"],
-             "com_traco": ["management"], "de_cadastro": ["management", "department", "owner"], "fonte": "Cadastro Exemplo"},
- "origens": {"proibidos": ["_kb\\.", "-dev\\."]},
- "conferencia": {"categorias_obrigatorias": ["cobertura", "linha_a_linha", "soma_nao_nulos"]},
- "frescor": {"niveis": ["horario", "diario", "mensal"], "indesejaveis": ["mensal"]},
- "comunicacao": {"frases_proibidas": ["o {publicador} decide", "decisão do {publicador}", "o {publicador} aceita"],
-                 "email": {"marcador_assunto": "**Assunto:**", "separador": "---"}},
- "molde": {"et": {"caminho": "molde-et-ficticio.docx",
-                  "titulos": [{"titulo": "Objetivo"}, {"titulo": "Escopo"}, {"titulo": "Arquitetura Geral", "variantes": ["Arquitetura"]}, {"titulo": "Impactos/Riscos"}],
-                  "extras": ["Anexo gerado: rótulos", "Anexo gerado: conformidade com o perfil"]},
-           "ef": {"caminho": "molde-ef-ficticio.docx",
-                  "titulos": [{"titulo": "Análise"}, {"titulo": "Especificação Funcional"}],
-                  "extras": ["Anexo gerado: verificações"]}},
- "gatilhos": ["pacote ao publicador exemplo"],
+ "publicador": {
+  "nome": "Publicador Exemplo",
+  "slug": "exemplo",
+  "papel": "publica e informa impedimento normativo; quem decide o desenho é o solicitante"
+ },
+ "plataforma": {
+  "regiao": "us-central1"
+ },
+ "nomes": {
+  "sufixo_chave": "_chv_ide",
+  "marcador_indicador": "_ind_",
+  "tipo_indicador": "BOOL",
+  "prefixo_max": 4,
+  "prefixo_view": "vw_",
+  "tipos": [
+   "CHV",
+   "COD",
+   "DAT",
+   "VAL",
+   "IND",
+   "NOM",
+   "DSC",
+   "TXT",
+   "QTD"
+  ],
+  "qualificadores": [
+   "DIA",
+   "IDE",
+   "VDA"
+  ],
+  "ultima_excecoes": []
+ },
+ "descricao": {
+  "min_caracteres": 20,
+  "genericas": [
+   "descricao da coluna",
+   "campo"
+  ]
+ },
+ "rotulos": {
+  "obrigatorios": [
+   "name",
+   "application",
+   "management",
+   "department",
+   "owner",
+   "environment"
+  ],
+  "com_traco": [
+   "management"
+  ],
+  "de_cadastro": [
+   "management",
+   "department",
+   "owner"
+  ],
+  "fonte": "Cadastro Exemplo"
+ },
+ "origens": {
+  "proibidos": [
+   "_kb\\.",
+   "-dev\\."
+  ]
+ },
+ "conferencia": {
+  "categorias_obrigatorias": [
+   "cobertura",
+   "linha_a_linha",
+   "soma_nao_nulos"
+  ]
+ },
+ "frescor": {
+  "niveis": [
+   "horario",
+   "diario",
+   "mensal"
+  ],
+  "indesejaveis": [
+   "mensal"
+  ]
+ },
+ "comunicacao": {
+  "frases_proibidas": [
+   "o {publicador} decide",
+   "decisão do {publicador}",
+   "o {publicador} aceita"
+  ],
+  "email": {
+   "marcador_assunto": "**Assunto:**",
+   "separador": "---"
+  }
+ },
+ "molde": {
+  "et": {
+   "caminho": "molde-et-ficticio.docx",
+   "titulos": [
+    {
+     "titulo": "Objetivo"
+    },
+    {
+     "titulo": "Escopo"
+    },
+    {
+     "titulo": "Arquitetura Geral",
+     "variantes": [
+      "Arquitetura"
+     ]
+    },
+    {
+     "titulo": "Impactos/Riscos"
+    }
+   ],
+   "extras": [
+    "Anexo gerado: rótulos",
+    "Anexo gerado: conformidade com o perfil"
+   ]
+  },
+  "ef": {
+   "caminho": "molde-ef-ficticio.docx",
+   "titulos": [
+    {
+     "titulo": "Análise"
+    },
+    {
+     "titulo": "Especificação Funcional"
+    }
+   ],
+   "extras": [
+    "Anexo gerado: verificações"
+   ]
+  }
+ },
+ "gatilhos": [
+  "pacote ao publicador exemplo"
+ ],
  "regras": [
-  {"id": "P01", "texto": "sem réplica da camada anterior", "nivel": "ESTÁTICO + EVIDÊNCIA", "verificadores": [{"nome": "sem_replica"}], "admite_desvio": false},
-  {"id": "P02", "texto": "produto, grão e consumo declarados", "nivel": "ESTÁTICO", "verificadores": [{"nome": "produto_declarado"}]},
-  {"id": "P03", "texto": "origem em tabela física", "nivel": "ESTÁTICO + EVIDÊNCIA", "verificadores": [{"nome": "origem_tabela_fisica"}], "prova_no_publicador": true},
-  {"id": "P04", "texto": "view com prefixo e justificativa", "nivel": "ESTÁTICO", "verificadores": [{"nome": "view_prefixo"}]},
-  {"id": "P05", "texto": "chave com o sufixo do padrão", "nivel": "ESTÁTICO", "verificadores": [{"nome": "pk_sufixo"}]},
-  {"id": "P06", "texto": "indicador booleano", "nivel": "ESTÁTICO", "verificadores": [{"nome": "indicador_bool"}]},
-  {"id": "P07", "texto": "nomes pelo padrão", "nivel": "ESTÁTICO", "verificadores": [{"nome": "nomes_padrao"}]},
-  {"id": "P08", "texto": "descrição em toda coluna", "nivel": "ESTÁTICO", "verificadores": [{"nome": "descricao_colunas"}]},
-  {"id": "P09", "texto": "rótulos obrigatórios conferidos no cadastro", "nivel": "ESTÁTICO + EVIDÊNCIA", "verificadores": [{"nome": "rotulos"}]},
-  {"id": "P10", "texto": "orquestração declarada", "nivel": "ESTÁTICO", "verificadores": [{"nome": "orquestracao"}]},
-  {"id": "P11", "texto": "frescor medido", "nivel": "ESTÁTICO", "verificadores": [{"nome": "frescor"}]},
-  {"id": "P12", "texto": "origem de produção permitida", "nivel": "ESTÁTICO", "verificadores": [{"nome": "origens_permitidas"}]},
-  {"id": "P13", "texto": "o solicitante decide; o publicador publica", "nivel": "ESTÁTICO", "verificadores": [{"nome": "sem_decisao_do_publicador"}]},
-  {"id": "P14", "texto": "carga em transação com asserções", "nivel": "ESTÁTICO + EVIDÊNCIA", "verificadores": [{"nome": "carga_assert"}]},
-  {"id": "P15", "texto": "conferência com contrato de códigos", "nivel": "ESTÁTICO", "verificadores": [{"nome": "contrato_codigos"}]},
-  {"id": "P16", "texto": "disparo com os ramos", "nivel": "ESTÁTICO + EVIDÊNCIA", "verificadores": [{"nome": "disparo"}]},
-  {"id": "P17", "texto": "guarda de objeto alheio", "nivel": "ESTÁTICO + EVIDÊNCIA", "verificadores": [{"nome": "guarda_objeto"}]},
-  {"id": "P18", "texto": "sabotagem por verificação", "nivel": "EVIDÊNCIA", "verificadores": [{"nome": "sabotagem_por_verificacao"}]},
-  {"id": "P19", "texto": "documentos no molde", "nivel": "ESTÁTICO", "verificadores": [{"nome": "molde_secoes"}]},
-  {"id": "P20", "texto": "e-mail com código padronizado", "nivel": "ESTÁTICO", "verificadores": [{"nome": "email_codigo"}]},
-  {"id": "P21", "texto": "checklist de envio", "nivel": "ESTÁTICO", "verificadores": [{"nome": "checklist_envio"}]}
+  {
+   "id": "P01",
+   "texto": "sem réplica da camada anterior",
+   "nivel": "ESTÁTICO + EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "sem_replica"
+    }
+   ],
+   "admite_desvio": false
+  },
+  {
+   "id": "P02",
+   "texto": "produto, grão e consumo declarados",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "produto_declarado"
+    }
+   ]
+  },
+  {
+   "id": "P03",
+   "texto": "origem em tabela física",
+   "nivel": "ESTÁTICO + EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "origem_tabela_fisica"
+    }
+   ],
+   "prova_no_publicador": true
+  },
+  {
+   "id": "P04",
+   "texto": "view com prefixo e justificativa",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "view_prefixo"
+    }
+   ]
+  },
+  {
+   "id": "P05",
+   "texto": "chave com o sufixo do padrão",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "pk_sufixo"
+    }
+   ]
+  },
+  {
+   "id": "P06",
+   "texto": "indicador booleano",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "indicador_bool"
+    }
+   ]
+  },
+  {
+   "id": "P07",
+   "texto": "nomes pelo padrão",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "nomes_padrao"
+    }
+   ]
+  },
+  {
+   "id": "P08",
+   "texto": "descrição em toda coluna",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "descricao_colunas"
+    }
+   ]
+  },
+  {
+   "id": "P09",
+   "texto": "rótulos obrigatórios conferidos no cadastro",
+   "nivel": "ESTÁTICO + EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "rotulos"
+    }
+   ]
+  },
+  {
+   "id": "P10",
+   "texto": "orquestração declarada",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "orquestracao"
+    }
+   ]
+  },
+  {
+   "id": "P11",
+   "texto": "frescor medido",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "frescor"
+    }
+   ]
+  },
+  {
+   "id": "P12",
+   "texto": "origem de produção permitida",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "origens_permitidas"
+    }
+   ]
+  },
+  {
+   "id": "P13",
+   "texto": "o solicitante decide; o publicador publica",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "sem_decisao_do_publicador"
+    }
+   ]
+  },
+  {
+   "id": "P14",
+   "texto": "carga em transação com asserções",
+   "nivel": "ESTÁTICO + EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "carga_assert"
+    }
+   ]
+  },
+  {
+   "id": "P15",
+   "texto": "conferência com contrato de códigos",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "contrato_codigos"
+    }
+   ]
+  },
+  {
+   "id": "P16",
+   "texto": "disparo com os ramos",
+   "nivel": "ESTÁTICO + EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "disparo"
+    }
+   ]
+  },
+  {
+   "id": "P17",
+   "texto": "guarda de objeto alheio",
+   "nivel": "ESTÁTICO + EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "guarda_objeto"
+    }
+   ]
+  },
+  {
+   "id": "P18",
+   "texto": "sabotagem por verificação",
+   "nivel": "EVIDÊNCIA",
+   "verificadores": [
+    {
+     "nome": "sabotagem_por_verificacao"
+    }
+   ]
+  },
+  {
+   "id": "P19",
+   "texto": "documentos no molde",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "molde_secoes"
+    }
+   ]
+  },
+  {
+   "id": "P20",
+   "texto": "e-mail com código padronizado",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "email_codigo"
+    }
+   ]
+  },
+  {
+   "id": "P21",
+   "texto": "checklist de envio",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "checklist_envio"
+    }
+   ]
+  },
+  {
+   "id": "P22",
+   "texto": "SQL do pacote igual ao regerado do manifesto",
+   "nivel": "ESTÁTICO",
+   "verificadores": [
+    {
+     "nome": "sql_regerado"
+    }
+   ]
+  }
  ]
 }
