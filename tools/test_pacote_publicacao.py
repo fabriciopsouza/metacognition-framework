@@ -977,6 +977,21 @@ for expr in ("delete", "x.delete", "1.", "3.", "safe", "`delete`", "x.over", "of
         join_ok.append((expr, f"ErroUso: {e}"[:60]))
 confere(all(ok is True for _e, ok in join_ok), "Q11-03 classe: palavra não reservada ou literal antes de JOIN não esconde leitura (P03 estrito)", join_ok)
 
+# rodada 12 do momento 3: CTE e tabela temporária só depois de declaradas
+for nome, sql, esperado in (
+        ("Q12-01 CTE que se lê no próprio corpo lê a tabela física", "WITH externa AS (SELECT 1 AS a FROM externa)\nSELECT\n  {colunas}\n" + ORIG + " WHERE e.loja <> 'x'", ["P03"]),
+        ("Q12-01 CTE usada antes de declarada", "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM depois) AND EXISTS (WITH depois AS (SELECT 1) SELECT 1 FROM depois)", ["P03"]),
+        ("Q12-03 janela nomeada não vira CTE", "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM w2) WINDOW w1 AS (ORDER BY e.dia), w2 AS (ORDER BY e.loja)", ["P03"]),
+        ("Q12-01 CTE encadeada válida", "WITH a AS (SELECT * FROM `{origem}.pedido`), b AS (SELECT * FROM a)\nSELECT\n  {colunas}\nFROM b AS e WHERE e.loja <> 'x'", [])):
+    try:
+        r, _ = ensaio(mut_m=regra(sql))
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+refs_t, ruins_t = kit.leituras("CREATE TEMP TABLE resultado AS WITH regra AS (SELECT * FROM resultado) SELECT 1 FROM regra; SELECT * FROM resultado")
+confere(ruins_t == ["resultado"], "Q12-03 tabela temporária usada antes de criada não é conhecida", (refs_t, ruins_t))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

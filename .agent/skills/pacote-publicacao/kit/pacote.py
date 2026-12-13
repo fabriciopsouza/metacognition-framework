@@ -167,11 +167,8 @@ def leituras(sql):
     parênteses separa o FROM de consulta do FROM de função, como EXTRACT(YEAR FROM x) e IS DISTINCT FROM). Devolve
     (nomes qualificados, fontes não reconhecidas: nome simples que não é CTE nem tabela temporária, função de tabela)."""
     toks = lexico(sql)
-    temporarias = set()  # tabela temporária vale no script inteiro; CTE só no escopo em que foi declarada e nos internos
-    for k in range(len(toks) - 2):
-        a, b, c = toks[k], toks[k + 1], toks[k + 2]
-        if a[0] == "id" and a[1].upper() in ("TEMP", "TEMPORARY") and b[0] == "id" and b[1].upper() == "TABLE" and c[0] == "id":
-            temporarias.add(c[1].lower())
+    # tabela temporária vale depois do ';' da instrução que a cria; CTE só depois do ')' que fecha o corpo, no escopo dela
+    temporarias, temp_pendente, cte_pendente = set(), None, None
     refs, ruins = set(), []
     pilha = [{"select": False, "from": False, "apelidos": set(), "ctes": set()}]
     esperando, i, apos_unnest = False, 0, False
@@ -179,11 +176,16 @@ def leituras(sql):
         tipo, v = toks[i]
         V = v.upper() if tipo == "id" else v
         topo = pilha[-1]
-        antes_tk = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
+        if tipo == "id" and V in ("TEMP", "TEMPORARY") and i + 2 < len(toks) and toks[i + 1][0] == "id" \
+                and toks[i + 1][1].upper() == "TABLE" and toks[i + 2][0] == "id":
+            temp_pendente = toks[i + 2][1].lower()
         if tipo in ("id", "crase") and i + 2 < len(toks) and toks[i + 1][0] == "id" and toks[i + 1][1].upper() == "AS" \
-                and toks[i + 2] == ("op", "(") and antes_tk != "WINDOW" and not esperando:
-            topo["ctes"].add(v.strip("`").lower())  # nome AS ( ... ): CTE deste escopo
+                and toks[i + 2] == ("op", "(") and not topo["select"] and not esperando:
+            cte_pendente = v.strip("`").lower()  # nome AS ( ... ) na lista WITH: vale depois do ')' do corpo
         if (tipo, v) == ("op", ";"):
+            if temp_pendente:
+                temporarias.add(temp_pendente)
+                temp_pendente = None
             pilha, esperando = [{"select": False, "from": False, "apelidos": set(), "ctes": set()}], False
         elif (tipo, v) == ("op", "["):
             pilha.append({"select": False, "from": False, "apelidos": set(), "ctes": set(), "colchete": True})
@@ -197,10 +199,13 @@ def leituras(sql):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
             antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             funcao = antes_p in FUNCOES_COM_FROM  # lista branca: só nelas o FROM de dentro não é consulta
-            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "ctes": set(), "funcao": funcao})
-            esperando, apos_unnest = False, False
+            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "ctes": set(), "funcao": funcao,
+                          "cte": cte_pendente if toks[i - 1][0] == "id" and toks[i - 1][1].upper() == "AS" else None})
+            esperando, apos_unnest, cte_pendente = False, False, None
         elif (tipo, v) == ("op", ")"):
             fr = pilha.pop() if len(pilha) > 1 else pilha[0]
+            if fr.get("cte"):
+                pilha[-1]["ctes"].add(fr["cte"])  # a CTE passa a valer só depois do corpo dela (sem autorreferência)
             if fr.get("fonte"):
                 i = ler_apelido(toks, i + 1, pilha[-1]["apelidos"])
                 continue
