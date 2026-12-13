@@ -74,7 +74,10 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
 6. Gramática de SQL fechada: o kit reprova o que não garante entender (sintaxe de pipe, crase com barra invertida, fonte
    entre parênteses sem SELECT, FROM sem SELECT, instrução extra). Array de coluna (inclusive dentro de STRUCT) se lê só com `UNNEST(...)`: todo nome
    com ponto em posição de fonte é tabela; projeto com segmento de dígito seguido de letra vai entre crases. CTE recursiva não é suportada. CTE declarada na regra
-   e não usada como fonte pela consulta principal (direto ou por outra CTE usada) reprova.
+   e não usada como fonte pela consulta principal (direto ou por outra CTE usada) reprova. Na regra, a transformação
+   conta só se o efeito chega ao resultado: de linha (filtro, agrupamento, junção, união) na consulta principal ou em
+   CTE e tabela derivada lidas no FROM dela; de valor (janela, CASE, IF) só na lista SELECT final. Janela calculada em
+   CTE e lida só como coluna reprova: calcule-a na lista SELECT final.
    Identidade montada de propósito (função que devolve a própria coluna) é limite HUMANO, coberto
    pela prova da regra com sabotagem executada.
 

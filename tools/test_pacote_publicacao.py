@@ -1049,6 +1049,35 @@ for nome, sql, esperado in (
         obtido = f"ErroUso: {e}"
     confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
 
+# rodada 17 do momento 3 (D-17): a transformação conta só se o efeito chega ao resultado
+for nome, sql, esperado in (
+        ("Q17-01 janela em CTE descartada", "WITH base AS (SELECT *, COUNT(*) OVER (PARTITION BY loja) AS quantidade FROM `{origem}.pedido`)\nSELECT\n  {colunas}\nFROM base AS e", ["P01"]),
+        ("Q17-01 janela com DISTINCT em CTE descartada", "WITH base AS (SELECT *, COUNT(DISTINCT loja) OVER () AS q FROM `{origem}.pedido`)\nSELECT\n  {colunas}\nFROM base AS e", ["P01"]),
+        ("Q17-01 subconsulta escalar com filtro em CTE descartada", "WITH base AS (SELECT *, (SELECT MAX(valor) FROM `{origem}.pedido` WHERE valor > 0) AS m FROM `{origem}.pedido`)\nSELECT\n  {colunas}\nFROM base AS e", ["P01"]),
+        ("Q17-01 janela em tabela derivada descartada", "SELECT\n  {colunas}\nFROM (SELECT *, COUNT(*) OVER () AS q FROM `{origem}.pedido`) AS e", ["P01"]),
+        ("Q17-01 janela em CTE com filtro na principal é válida", "WITH base AS (SELECT *, COUNT(*) OVER (PARTITION BY loja) AS q FROM `{origem}.pedido`)\nSELECT\n  {colunas}\nFROM base AS e WHERE e.q > 1", []),
+        ("Q17-01 filtro em tabela derivada é válido", "SELECT\n  {colunas}\nFROM (SELECT * FROM `{origem}.pedido` WHERE valor > 0) AS e", [])):
+    try:
+        r, _ = ensaio(mut_m=regra(sql))
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+
+# rodada 17 (Q17-03): o grafo de uso conferido direto, não só pelo código da regra
+_r, _ru, decl, usadas, _ctx = kit.analise_fontes(
+    "WITH a AS (SELECT 1 AS n FROM `p.d.t`), b AS (WITH a AS (SELECT * FROM `p.d.t`) SELECT * FROM a) SELECT * FROM b")
+dois_a = sorted(k for k, n in decl.items() if n == "a")
+confere(len(dois_a) == 2 and sorted(k for k in decl if k not in usadas) == dois_a[:1],
+        "Q17-03 CTE homônima: só a externa fica sem uso", (decl, usadas))
+_r, _ru, decl, usadas, _ctx = kit.analise_fontes(
+    "WITH a AS (WITH c AS (SELECT * FROM `p.d.t`) SELECT COUNT(*) AS n FROM c) SELECT * FROM `p.d.t`")
+confere(sorted(n for k, n in decl.items() if k not in usadas) == ["a", "c"],
+        "Q17-03 CTE usada só por CTE sem uso: as duas ficam sem uso", (decl, usadas))
+_sql = "WITH b AS (SELECT *, SUM(valor) OVER (PARTITION BY loja) AS t FROM `p.d.t`) SELECT e.loja, e.t FROM b AS e"
+confere(not kit.transformacao_no_resultado(_sql, kit.analise_fontes(_sql)[4]),
+        "Q17-01 falso positivo declarado (D-17): janela em CTE lida só como coluna não conta")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

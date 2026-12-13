@@ -163,7 +163,7 @@ def pular_apelido(toks, j):
 
 def leituras(sql):
     """(nomes qualificados lidos, fontes não reconhecidas). Ver analise_fontes."""
-    refs, ruins, _decl, _usadas = analise_fontes(sql)
+    refs, ruins, _decl, _usadas, _ctx = analise_fontes(sql)
     return refs, ruins
 
 
@@ -177,12 +177,21 @@ def analise_fontes(sql):
     refs, ruins = set(), []
     # cada CTE é identificada pela declaração (número), não pelo nome: CTE interna homônima não marca a externa como usada
     declaradas, arestas = {}, set()  # número -> nome; (número de quem usa, número da CTE usada), None = consulta principal
-    pilha = [{"select": False, "from": False, "ctes": {}}]
+    # D-17: cada consulta (principal, corpo de CTE, tabela derivada no FROM, subconsulta de expressão) é um quadro; o
+    # caminho das linhas parte da principal e segue o FROM; a lista SELECT da principal é o que vira coluna do resultado
+    instr = -1
+    quadros = {instr: {"tipo": "principal", "pai": None, "cte_id": None}}
+    quadro_de, na_lista, leituras_cte = {}, set(), set()
+    pilha = [{"select": False, "from": False, "ctes": {}, "consulta": True, "fid": instr, "lista": False}]
     esperando, i, apos_unnest = False, 0, False
     while i < len(toks):
         tipo, v = toks[i]
         V = v.upper() if tipo == "id" else v
         topo = pilha[-1]
+        consulta = next(f for f in reversed(pilha) if f.get("consulta"))
+        quadro_de[i] = consulta["fid"]
+        if quadros[consulta["fid"]]["tipo"] == "principal" and consulta["lista"]:
+            na_lista.add(i)
         if tipo == "id" and V in ("TEMP", "TEMPORARY") and i + 2 < len(toks) and toks[i + 1][0] == "id" \
                 and toks[i + 1][1].upper() == "TABLE" and toks[i + 2][0] == "id":
             temp_pendente = toks[i + 2][1].lower()
@@ -193,9 +202,11 @@ def analise_fontes(sql):
             if temp_pendente:
                 temporarias.add(temp_pendente)
                 temp_pendente = None
-            pilha, esperando = [{"select": False, "from": False, "ctes": {}}], False
+            instr -= 1
+            quadros[instr] = {"tipo": "principal", "pai": None, "cte_id": None}
+            pilha, esperando = [{"select": False, "from": False, "ctes": {}, "consulta": True, "fid": instr, "lista": False}], False
         elif (tipo, v) == ("op", "["):
-            pilha.append({"select": False, "from": False, "ctes": {}, "colchete": True})
+            pilha.append({"select": False, "from": False, "ctes": {}, "colchete": True, "fid": i})
         elif (tipo, v) == ("op", "]"):
             if len(pilha) > 1 and pilha[-1].get("colchete"):
                 pilha.pop()
@@ -207,8 +218,15 @@ def analise_fontes(sql):
             antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             funcao = antes_p in FUNCOES_COM_FROM  # lista branca: só nelas o FROM de dentro não é consulta
             cte = cte_pendente if toks[i - 1][0] == "id" and toks[i - 1][1].upper() == "AS" else None
+            k = i + 1
+            while k < len(toks) and toks[k] == ("op", "("):
+                k += 1
+            e_consulta = bool(cte) or (k < len(toks) and toks[k][0] == "id" and toks[k][1].upper() in ("SELECT", "WITH"))
+            if e_consulta:
+                quadros[i] = {"tipo": "cte" if cte else ("fonte" if esperando else "expr"), "pai": consulta["fid"],
+                              "cte_id": i if cte else None}
             pilha.append({"select": False, "from": False, "fonte": esperando, "ctes": {}, "funcao": funcao,
-                          "cte": cte, "cte_id": i if cte else None})
+                          "cte": cte, "cte_id": i if cte else None, "consulta": e_consulta, "fid": i, "lista": False})
             esperando, apos_unnest, cte_pendente = False, False, None
         elif (tipo, v) == ("op", ")"):
             fr = pilha.pop() if len(pilha) > 1 else pilha[0]
@@ -237,19 +255,24 @@ def analise_fontes(sql):
                     usada = next(f["ctes"][nome.lower()] for f in reversed(pilha) if nome.lower() in f["ctes"])
                     dono = next((f["cte_id"] for f in reversed(pilha) if f.get("cte_id") is not None), None)
                     arestas.add((dono, usada))
+                    leituras_cte.add((consulta["fid"], usada))
                 i = pular_apelido(toks, j)
                 continue
             else:
                 ruins.append(f"fonte não reconhecida: {v}")
         elif tipo == "id" and V == "SELECT":
             topo["select"], topo["from"] = True, False
+            if not topo.get("consulta"):  # SELECT em parêntese que não abriu como consulta: subconsulta de expressão
+                topo["consulta"] = True
+                quadros[topo["fid"]] = {"tipo": "expr", "pai": consulta["fid"], "cte_id": None}
+            topo["lista"] = True
         elif tipo == "id" and V == "FROM":
             antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             abre_instrucao = i < 2 or toks[i - 2] == ("op", ";")
             if antes == "DISTINCT" or (antes == "DELETE" and abre_instrucao) or (not topo["select"] and topo.get("funcao")):
                 pass  # IS DISTINCT FROM, DELETE FROM, EXTRACT(... FROM ...): não é leitura de consulta
             elif topo["select"]:
-                topo["from"], esperando = True, True
+                topo["from"], esperando, topo["lista"] = True, True, False
             else:
                 ruins.append("FROM sem SELECT no escopo (consulta não suportada pelo kit)")
         elif tipo == "id" and V in FIM_DE_FROM:
@@ -264,7 +287,15 @@ def analise_fontes(sql):
             if de == atual and para not in usadas:
                 usadas.add(para)
                 fila.append(para)
-    return refs, ruins, declaradas, usadas
+    caminho, mudou = {f for f, d in quadros.items() if d["tipo"] == "principal"}, True
+    while mudou:
+        mudou = False
+        for f, d in quadros.items():
+            if f not in caminho and ((d["tipo"] == "fonte" and d["pai"] in caminho)
+                                     or (d["tipo"] == "cte" and any((q, d["cte_id"]) in leituras_cte for q in caminho))):
+                caminho.add(f)
+                mudou = True
+    return refs, ruins, declaradas, usadas, {"quadro_de": quadro_de, "na_lista": na_lista, "caminho": caminho}
 
 
 CONST_ID = {"TRUE", "FALSE", "NULL", "AND", "OR", "NOT", "IS", "IN", "BETWEEN", "LIKE"}
@@ -324,31 +355,47 @@ def _tem_coluna(trecho):
     return any(tp in ("id", "crase", "campo") and (tp != "id" or v.upper() not in CONST_ID) for tp, v in trecho)
 
 
-def transforma(sql):
-    """O SQL transforma a origem? Janela, agrupamento, agregação, junção, união, DISTINCT, filtro ou CASE que dependem de
-    alguma coluna. Filtro e CASE só com constantes não contam (WHERE TRUE OR FALSE, WHERE (1 = 1), CASE WHEN FALSE)."""
+def transformacoes(sql):
+    """Cada transformação do SQL: (índice do token, 'linha' ou 'valor'). De linha: agrupamento, agregação fora de janela,
+    junção, união, interseção, DISTINCT da consulta, UNNEST de coluna, filtro (WHERE, QUALIFY, HAVING). De valor: janela,
+    CASE e IF. Filtro, CASE e IF só com constantes não contam (WHERE TRUE OR FALSE, WHERE (1 = 1), CASE WHEN FALSE)."""
     toks = lexico(sql)
     for i, (tipo, v) in enumerate(toks):
         if tipo != "id":
             continue
         V = v.upper()
         prox = toks[i + 1] if i + 1 < len(toks) else ("", "")
-        if V in ("OVER", "JOIN", "UNION", "DISTINCT", "INTERSECT") or (V == "GROUP" and prox[1].upper() == "BY"):
-            return True
+        if V == "OVER":
+            yield i, "valor"
+            continue
+        if V in ("JOIN", "UNION", "INTERSECT") or (V == "GROUP" and prox[1].upper() == "BY"):
+            yield i, "linha"
+            continue
+        if V == "DISTINCT":  # só SELECT DISTINCT e operação de conjunto; COUNT(DISTINCT x) é decidido pela agregação
+            ant = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
+            if ant in ("SELECT", "UNION", "INTERSECT", "EXCEPT"):
+                yield i, "linha"
+            continue
         if V in AGREGA and prox == ("op", "("):
-            return True
+            _args, fim = _argumentos(toks, i + 1)
+            if not (fim + 1 < len(toks) and toks[fim + 1][0] == "id" and toks[fim + 1][1].upper() == "OVER"):
+                yield i, "linha"  # agregação com OVER é janela (valor): conta pelo OVER
+            continue
         if V == "UNNEST" and prox == ("op", "("):
             args, _ = _argumentos(toks, i + 1)
             if any(_tem_coluna(a) for a in args):  # UNNEST de array constante não expande a origem
-                return True
+                yield i, "linha"
+            continue
         if V == "IF" and prox == ("op", "("):
             args, _ = _argumentos(toks, i + 1)
             if len(args) == 3 and not _constante(args[0]) and args[1] != args[2]:
-                return True
+                yield i, "valor"
+            continue
         if V in ("WHERE", "QUALIFY", "HAVING"):
             fim = _fim_da_clausula(toks, i + 1, FIM_DE_FROM | {"SELECT"})
             if not _constante(toks[i + 1:fim]):
-                return True
+                yield i, "linha"
+            continue
         if V == "CASE":
             fim = _fim_da_clausula(toks, i + 1, {"END"})
             corpo, k, conds = toks[i + 1:fim], 0, []
@@ -373,7 +420,8 @@ def transforma(sql):
             if len({tuple(r) for r in resultados}) <= 1:
                 continue
             if corpo[:primeiro_when] and not _constante(corpo[:primeiro_when]):
-                return True  # CASE coluna WHEN ...: recodifica a coluna
+                yield i, "valor"  # CASE coluna WHEN ...: recodifica a coluna
+                continue
             while k < len(corpo):
                 if corpo[k][0] == "id" and corpo[k][1].upper() == "WHEN":
                     f2 = next((m for m in range(k + 1, len(corpo)) if corpo[m][0] == "id" and corpo[m][1].upper() == "THEN"), len(corpo))
@@ -381,7 +429,18 @@ def transforma(sql):
                     k = f2
                 k += 1
             if not conds or not all(_constante(c) for c in conds):
-                return True
+                yield i, "valor"
+
+
+def transformacao_no_resultado(sql, ctx):
+    """D-17: a transformação conta só se o efeito chega ao resultado. De linha: na consulta principal ou em consulta do
+    caminho das linhas (CTE ou tabela derivada lida no FROM de consulta do caminho). De valor: só na lista SELECT da
+    consulta principal. Subconsulta de expressão (escalar, EXISTS, IN) não conta sozinha."""
+    for i, tipo in transformacoes(sql):
+        if tipo == "linha" and ctx["quadro_de"].get(i) in ctx["caminho"]:
+            return True
+        if tipo == "valor" and i in ctx["na_lista"]:
+            return True
     return False
 
 
@@ -1545,16 +1604,16 @@ def v_sem_replica(p, r):
         return "FALHA", "produto sem regra"
     try:
         sql_regra = p.ctx("prd").regra()
-        muda = transforma(sql_regra)
-        toks = lexico(sql_regra)
+        _r, _ru, declaradas, usadas, ctx = analise_fontes(sql_regra)
+        muda = transformacao_no_resultado(sql_regra, ctx)
     except ErroLexico as e:
         return "FALHA", f"regra_sql ilegível: {e}"
-    _r, _ru, declaradas, usadas = analise_fontes(sql_regra)
     nao_usadas = sorted({nome for k, nome in declaradas.items() if k not in usadas})  # usada como fonte, a partir da principal
     if nao_usadas:
         return "FALHA", "CTE declarada e não usada na regra (a transformação dela não chega ao resultado): " + ", ".join(nao_usadas)
     if not muda:
-        return "FALHA", "o SQL do objeto não transforma a origem (réplica)"
+        return "FALHA", ("nenhuma transformação chega ao resultado (réplica): de linha conta na consulta principal e nas CTEs "
+                         "e tabelas derivadas lidas no FROM dela; de valor (janela, CASE, IF), só na lista SELECT da principal")
     cod = pr.get("verificacao_regra")
     cobertos = {c for s in p.m.get("sabotagens", []) for c in s.get("verificacoes", [])}
     for forma in p.m["formas"]:
