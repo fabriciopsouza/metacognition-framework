@@ -131,6 +131,8 @@ def validar_identificadores(m):
     nomes = [m["dataset"]["nome"], o["prefixo"], o["chave"], c["tabela"], c["prefixo"]] + [k["nome"] for k in m["colunas"]] \
         + list(m.get("colunas_grao", [])) + list(o.get("cluster") or []) + [x["tabela"] for x in m["origens"]] \
         + [x for x in (o.get("view"), o.get("tabela")) if x]
+    nomes += [x.get("carimbo") for x in m["origens"] if x.get("carimbo")]
+    nomes += [k for x in m["origens"] for k in (x.get("chave_natural") or [])]
     ruins = [x for x in nomes if not IDENT_SQL.match(str(x))]
     for amb, a in m["ambientes"].items():
         partes = str(a["origem"]).split(".")
@@ -729,7 +731,6 @@ def gerar(manifesto, saida, perfil):
         cam = os.path.join(saida, *rel_seguro(rel).split("/"))
         os.makedirs(os.path.dirname(cam), exist_ok=True)
         cam = dentro(saida, rel)
-        os.makedirs(os.path.dirname(cam), exist_ok=True)
         with open(cam, "w", encoding="utf-8", newline="") as fh:
             fh.write(txt)
     with open(os.path.join(saida, "manifesto.json"), "w", encoding="utf-8", newline="") as fh:
@@ -1242,15 +1243,45 @@ LEITURA = re.compile(r"\b(?:FROM|JOIN)\s+(`[^`]+`|[A-Za-z_][\w-]*(?:\.[\w-]+){1,
 IDENT = re.compile(r"^[\w-]+(\.[\w-]+){1,3}$")
 
 
+NAO_APELIDO = {"where", "on", "using", "join", "left", "right", "inner", "full", "cross", "group", "order", "union", "qualify",
+               "window", "limit", "except", "intersect", "having", "select", "from", "as", "and", "or", "lateral", "for", "pivot",
+               "unpivot", "tablesample"}
+
+
+def fecha_parenteses(texto, i):
+    """Índice depois do ')' que fecha o '(' da posição i."""
+    nivel = 0
+    for k in range(i, len(texto)):
+        nivel += {"(": 1, ")": -1}.get(texto[k], 0)
+        if nivel == 0:
+            return k + 1
+    return len(texto)
+
+
+def apelidos_de_tabela(texto):
+    """Apelidos declarados para uma fonte de FROM, JOIN ou vírgula (tabela, subconsulta ou UNNEST) e nomes de CTE e de tabela
+    temporária. Apelido de coluna (`expr AS nome` no SELECT) não conta."""
+    nomes = {a.lower() for a in re.findall(r"\b(\w+)\s+AS\s*\(", texto, re.I)}
+    nomes |= {a.lower() for a in re.findall(r"\bTEMP(?:ORARY)?\s+TABLE\s+(\w+)", texto, re.I)}
+    for m in re.finditer(r"(?:\b(?:FROM|JOIN)|,)\s*(`[^`]+`|[A-Za-z_][\w-]*(?:\.[\w-]+)*)\s+(?:AS\s+)?([A-Za-z_]\w*)\b", texto, re.I):
+        if m.group(2).lower() not in NAO_APELIDO:
+            nomes.add(m.group(2).lower())
+    for m in re.finditer(r"\b(?:FROM|JOIN)\s*(?:UNNEST\s*)?\(", texto, re.I):
+        fim = fecha_parenteses(texto, m.end() - 1)
+        q = re.match(r"\s*(?:AS\s+)?([A-Za-z_]\w*)\b", texto[fim:], re.I)
+        if q and q.group(1).lower() not in NAO_APELIDO:
+            nomes.add(q.group(1).lower())
+    return nomes
+
+
 def referencias_leitura(texto):
     """Referências a tabela: toda referência entre crases com ponto (inclusive por parte e em junção por vírgula) e as
-    sem crase depois de FROM, JOIN ou vírgula; apelido e CTE declarados no texto (`AS x`, `x AS (`) não contam."""
-    texto = re.sub(r"--[^\n]*", " ", texto)
+    sem crase depois de FROM, JOIN ou vírgula, salvo as que começam por apelido de fonte ou CTE. FROM ou JOIN seguido de
+    algo que não seja crase, identificador, parêntese ou UNNEST é referência não reconhecida."""
+    texto = re.sub(r"--[^\n]*|/\*.*?\*/", " ", texto, flags=re.S)
     texto = re.sub(r"\b[rRbB]?'(?:[^'\\\n]|\\.)*'", "''", texto)  # texto entre aspas (inclusive regex com crase) não é referência
     texto = re.sub(r"`\s*\.\s*`", ".", texto)
-    apelidos = {a.lower() for a in re.findall(r"\bAS\s+(\w+)", texto, re.I)}
-    apelidos |= {a.lower() for a in re.findall(r"\b(\w+)\s+AS\s*\(", texto, re.I)}
-    apelidos |= {a.lower() for a in re.findall(r"`[^`]+`\s+(?!AS\b|WHERE\b|ON\b|JOIN\b|LEFT\b|INNER\b|FULL\b|CROSS\b|GROUP\b|ORDER\b)(\w+)", texto, re.I)}
+    apelidos = apelidos_de_tabela(texto)
     refs, ruins = set(), []
     for tok in re.findall(r"`([^`]+)`", texto):
         if "." in tok:
@@ -1263,12 +1294,13 @@ def referencias_leitura(texto):
         if tok.split(".")[0].lower() in apelidos:
             continue
         refs.add(tok)
-    ctes = {a.lower() for a in re.findall(r"\b(\w+)\s+AS\s*\(", texto, re.I)}
-    ctes |= {a.lower() for a in re.findall(r"\bTEMP(?:ORARY)?\s+TABLE\s+(\w+)", texto, re.I)}
     for m in re.finditer(r"\b(?:FROM|JOIN)\s+([A-Za-z_]\w*)\b(?!\s*[.(])", texto, re.I):
         nome = m.group(1).lower()
-        if nome not in ctes and nome not in ("unnest",):
+        if nome not in apelidos and nome != "unnest":
             ruins.append(m.group(1))
+    for m in re.finditer(r"\b(?:FROM|JOIN)\b\s*(\S)", texto, re.I):
+        if not re.match(r"[`(A-Za-z_]", m.group(1)):
+            ruins.append(f"FROM ou JOIN seguido de {m.group(1)!r}")
     return refs, ruins
 
 
@@ -1760,10 +1792,9 @@ def v_sabotagem_por_verificacao(p, r):
     if rep:
         return "FALHA", rep[0]
     exigidos = {v["codigo"] for v in p.m["conferencia"]["verificacoes"] if v["modo"] == "bloqueia"} | {"F1", "COB"}
-    cobertos, todas = set(), []
+    cobertos = set()
     for s in p.m.get("sabotagens", []):
         for pr in s.get("provas", []):
-            todas.append((pr.get("caso"), pr))
             forma = pr.get("forma")
             conf = {"A": "03A_conferencia_view", "B": "03B_conferencia_tabela"}
             if forma not in conf or forma not in p.m["formas"] or not script_admissivel(
@@ -1895,6 +1926,11 @@ def v_checklist_envio(p, r):
         return "FALHA", "checklist sem os passos do kit, na ordem (autorização do dono antes do envio)"
     if runbook_conferir(p.caminho("checklist-envio.xlsx")):
         return "FALHA", "runbook_analise conferir reprovou o xlsx"
+    rb = runbook_mod()
+    ws = rb.pp._abrir(p.caminho("checklist-envio.xlsx"))["Roteiro"]
+    linhas = [[str(c.value or "") for c in l[:3]] for l in ws.iter_rows(min_row=2) if any(c.value for c in l[:3])]
+    if linhas != [[str(x) for x in passo[:3]] for passo in c["roteiro"]]:
+        return "FALHA", "o Roteiro do xlsx difere do roteiro do JSON da checklist"
     return "PASSA", ""
 
 

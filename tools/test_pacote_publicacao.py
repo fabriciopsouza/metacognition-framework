@@ -749,6 +749,26 @@ wb.save(xl)
 _rx = falhas(kit.verificar(OUT_X, PERFIL))
 confere(_rx == ["P19", "P21"], "Q1-18 planilha adulterada (JSON intacto) reprova; a conformidade gravada fica desatualizada", _rx)
 
+# rodada 2 do momento 3
+for nome, kw, esperado in (
+        ("Q2-01 comentário de bloco esconde leitura", {"mut_m": regra("SELECT\n  {colunas}\nFROM /*x*/ `{origem}.pedido` AS e, /*x*/ outro.tab AS f WHERE e.loja = f.loja")}, ["P03"]),
+        ("Q2-01 JOIN com comentário antes da tabela", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " JOIN /*x*/ outro.ds.tab AS f ON e.loja = f.loja")}, ["P03"]),
+        ("Q2-02 apelido de coluna com o nome de um dataset", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", (SELECT 1 AS outro) AS z, outro.tab WHERE e.loja > 'a'")}, ["P03"])):
+    r, _ = ensaio(**kw)
+    confere(falhas(r) == esperado, f"{nome} -> {esperado}", falhas(r))
+_, OUT_X2 = ensaio()
+xl = os.path.join(OUT_X2, "checklist-envio.xlsx")
+wb = openpyxl.load_workbook(xl)
+wb["Roteiro"].cell(row=6, column=3).value = "DISPENSAR A AUTORIZAÇÃO. 1) Siga sem a frase do dono. 2) Envie. Deu certo: enviado."
+wb.save(xl)
+_rx = falhas(kit.verificar(OUT_X2, PERFIL))
+confere("P21" in _rx, "Q2-03 passo do xlsx trocado por outra ação bem formada reprova", _rx)
+for nome, mut in (("carimbo com instrução", lambda m: m["origens"][0].update(carimbo="x) AS d FROM t; DROP TABLE a.b.c; SELECT MAX(x")),
+                  ("chave natural com instrução", lambda m: m["origens"][0].update(chave_natural=["k FROM t; DELETE FROM a.b.c WHERE TRUE; SELECT 1"]))):
+    mm = copy.deepcopy(BASE)
+    mut(mm)
+    confere(rc_de(lambda: kit.medir_sql(mm)) == 2, f"Q2-04 medir-sql recusa {nome} (rc 2)")
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)
