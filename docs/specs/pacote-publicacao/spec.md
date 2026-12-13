@@ -45,7 +45,9 @@ array de coluna se lê só com UNNEST(...) (falso positivo possível em SQL vál
 SKILL.md); com ela, o rastreio de apelidos saiu do kit. r14 Sonnet: nenhum dano real; só código morto de apelido (médio),
 removido sem mudança de comportamento. r15 Codex: remoção sem regressão; 4 altos novos fora do inventário de
 leituras (CTE não usada, categorias e regra por forma, tipo físico diferente de BASE TABLE, SQL em evidências), corrigidos com
-teste. r16 Sonnet.
+teste. r16 Sonnet REPROVADO (1 alto: a CTE não usada era detectada pela contagem do nome, contornável com apelido
+homônimo), corrigido: resolução de fonte com grafo de uso por declaração (CTE interna homônima não marca a externa; CTE
+usada só por CTE não usada não conta); expressão de destruição sem uso removida. r17 Codex.
 
 ## 1. Objetivo
 
@@ -208,7 +210,7 @@ Os ids R1 a R18 são os do perfil do cliente; no canário, o perfil fictício us
 
 | Regra | Verificador | Nível | O script confere | Fica com humano | Teste de reprovação (CI) |
 |---|---|---|---|---|---|
-| R1 | `sem_replica` | ESTÁTICO + EVIDÊNCIA | `produto.regra` não vazia; `regra_sql`, depois de neutralizar predicado constante (`WHERE TRUE`, `WHERE <lit> = <mesmo lit>`) e `CASE` de ramo constante, tem janela, agregação, junção, filtro, união ou `CASE`; `produto.verificacao_regra` aponta código do contrato com sabotagem; ou exceção com motivo, decisão literal, data e motivo presente na ET | que a regra é de negócio; junção identidade; outras tautologias (`WHERE 1 < 2`, `x IS NULL OR x IS NOT NULL`) | réplica com `WHERE 2 = 2`; exceção válida passa |
+| R1 | `sem_replica` | ESTÁTICO + EVIDÊNCIA | `produto.regra` não vazia; `regra_sql`, depois de neutralizar predicado constante (`WHERE TRUE`, `WHERE <lit> = <mesmo lit>`) e `CASE` de ramo constante, tem janela, agregação, junção, filtro, união ou `CASE`; toda CTE declarada é usada como fonte pela consulta principal, direto ou por outra CTE usada (cada referência resolvida na declaração do próprio escopo); `produto.verificacao_regra` aponta código do contrato com sabotagem; ou exceção com motivo, decisão literal, data e motivo presente na ET | que a regra é de negócio; junção identidade; outras tautologias (`WHERE 1 < 2`, `x IS NULL OR x IS NOT NULL`) | réplica com `WHERE 2 = 2`; transformação só em CTE não usada (inclusive com apelido ou CTE interna homônima); exceção válida passa |
 | R2 | `produto_declarado` | ESTÁTICO | descrição, grão, consumo; regra ou exceção; seções de `produto.onde` existem na ET e no README | — | grão vazio |
 | R3 | `origem_tabela_fisica` | ESTÁTICO + EVIDÊNCIA | referências de leitura dos SQL de produção, com e sem crase (`FROM`, `JOIN`), tiradas as do destino e do `INFORMATION_SCHEMA`, ⊆ origens; referência não reconhecida reprova; cada origem com medição da conta publicadora `BASE TABLE`, ou P0 cobrindo-a (PENDENTE_PUBLICADOR); medição `VIEW` reprova | execução do P0 | S6; origem sem crase fora das origens |
 | R4 | `view_prefixo` | ESTÁTICO | prefixo; forma A exige justificativa | camada e consumo | prefixo trocado |

@@ -162,6 +162,12 @@ def pular_apelido(toks, j):
 
 
 def leituras(sql):
+    """(nomes qualificados lidos, fontes não reconhecidas). Ver analise_fontes."""
+    refs, ruins, _decl, _usadas = analise_fontes(sql)
+    return refs, ruins
+
+
+def analise_fontes(sql):
     """Fontes lidas pelo SQL: cada fonte de FROM, JOIN ou vírgula da cláusula FROM de uma consulta (a profundidade de
     parênteses separa o FROM de consulta do FROM de função, como EXTRACT(YEAR FROM x) e IS DISTINCT FROM). Devolve
     (nomes qualificados, fontes não reconhecidas: nome simples que não é CTE nem tabela temporária, função de tabela)."""
@@ -169,7 +175,9 @@ def leituras(sql):
     # tabela temporária vale depois do ';' da instrução que a cria; CTE só depois do ')' que fecha o corpo, no escopo dela
     temporarias, temp_pendente, cte_pendente = set(), None, None
     refs, ruins = set(), []
-    pilha = [{"select": False, "from": False, "ctes": set()}]
+    # cada CTE é identificada pela declaração (número), não pelo nome: CTE interna homônima não marca a externa como usada
+    declaradas, arestas = {}, set()  # número -> nome; (número de quem usa, número da CTE usada), None = consulta principal
+    pilha = [{"select": False, "from": False, "ctes": {}}]
     esperando, i, apos_unnest = False, 0, False
     while i < len(toks):
         tipo, v = toks[i]
@@ -185,9 +193,9 @@ def leituras(sql):
             if temp_pendente:
                 temporarias.add(temp_pendente)
                 temp_pendente = None
-            pilha, esperando = [{"select": False, "from": False, "ctes": set()}], False
+            pilha, esperando = [{"select": False, "from": False, "ctes": {}}], False
         elif (tipo, v) == ("op", "["):
-            pilha.append({"select": False, "from": False, "ctes": set(), "colchete": True})
+            pilha.append({"select": False, "from": False, "ctes": {}, "colchete": True})
         elif (tipo, v) == ("op", "]"):
             if len(pilha) > 1 and pilha[-1].get("colchete"):
                 pilha.pop()
@@ -198,13 +206,15 @@ def leituras(sql):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
             antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             funcao = antes_p in FUNCOES_COM_FROM  # lista branca: só nelas o FROM de dentro não é consulta
-            pilha.append({"select": False, "from": False, "fonte": esperando, "ctes": set(), "funcao": funcao,
-                          "cte": cte_pendente if toks[i - 1][0] == "id" and toks[i - 1][1].upper() == "AS" else None})
+            cte = cte_pendente if toks[i - 1][0] == "id" and toks[i - 1][1].upper() == "AS" else None
+            pilha.append({"select": False, "from": False, "fonte": esperando, "ctes": {}, "funcao": funcao,
+                          "cte": cte, "cte_id": i if cte else None})
             esperando, apos_unnest, cte_pendente = False, False, None
         elif (tipo, v) == ("op", ")"):
             fr = pilha.pop() if len(pilha) > 1 else pilha[0]
             if fr.get("cte"):
-                pilha[-1]["ctes"].add(fr["cte"])  # a CTE passa a valer só depois do corpo dela (sem autorreferência)
+                pilha[-1]["ctes"][fr["cte"]] = fr["cte_id"]  # vale só depois do corpo dela (sem autorreferência)
+                declaradas[fr["cte_id"]] = fr["cte"]
             if fr.get("fonte"):
                 i = pular_apelido(toks, i + 1)
                 continue
@@ -223,6 +233,10 @@ def leituras(sql):
                     refs.add(nome)
                 elif nome.lower() not in temporarias and not any(nome.lower() in f["ctes"] for f in pilha):
                     ruins.append(nome)
+                elif nome.lower() not in temporarias:
+                    usada = next(f["ctes"][nome.lower()] for f in reversed(pilha) if nome.lower() in f["ctes"])
+                    dono = next((f["cte_id"] for f in reversed(pilha) if f.get("cte_id") is not None), None)
+                    arestas.add((dono, usada))
                 i = pular_apelido(toks, j)
                 continue
             else:
@@ -243,7 +257,14 @@ def leituras(sql):
         elif topo["from"] and ((tipo == "id" and V == "JOIN") or (tipo, v) == ("op", ",")):
             esperando = True
         i += 1
-    return refs, ruins
+    usadas, fila = set(), [None]
+    while fila:
+        atual = fila.pop()
+        for de, para in arestas:
+            if de == atual and para not in usadas:
+                usadas.add(para)
+                fila.append(para)
+    return refs, ruins, declaradas, usadas
 
 
 CONST_ID = {"TRUE", "FALSE", "NULL", "AND", "OR", "NOT", "IS", "IN", "BETWEEN", "LIKE"}
@@ -1528,11 +1549,8 @@ def v_sem_replica(p, r):
         toks = lexico(sql_regra)
     except ErroLexico as e:
         return "FALHA", f"regra_sql ilegível: {e}"
-    ctes = [toks[k][1].strip("`").lower() for k in range(len(toks) - 2)
-            if toks[k][0] in ("id", "crase") and toks[k + 1][0] == "id" and toks[k + 1][1].upper() == "AS" and toks[k + 2] == ("op", "(")
-            and not (k and toks[k - 1][0] == "id" and toks[k - 1][1].upper() == "WINDOW")]
-    usos = [x[1].strip("`").lower() for x in toks if x[0] in ("id", "crase")]
-    nao_usadas = sorted({c for c in ctes if usos.count(c) < 2})
+    _r, _ru, declaradas, usadas = analise_fontes(sql_regra)
+    nao_usadas = sorted({nome for k, nome in declaradas.items() if k not in usadas})  # usada como fonte, a partir da principal
     if nao_usadas:
         return "FALHA", "CTE declarada e não usada na regra (a transformação dela não chega ao resultado): " + ", ".join(nao_usadas)
     if not muda:
@@ -2005,7 +2023,6 @@ def v_disparo(p, r):
     return "PASSA", ""
 
 
-DESTROI = re.compile(r"\b(?:DROP|TRUNCATE)\s+(?:TABLE|VIEW|SCHEMA|EXTERNAL|MATERIALIZED|FUNCTION|PROCEDURE)\b", re.I)
 ALTERA = re.compile(r"^(CREATE (?:OR REPLACE )?(?:VIEW|TABLE IF NOT EXISTS|TABLE|SCHEMA IF NOT EXISTS) `([^`]+)`|ALTER SCHEMA `([^`]+)`|"
                     r"UPDATE `([^`]+)`|MERGE(?: INTO)? `([^`]+)`|"
                     r"INSERT INTO `([^`]+)`|DELETE FROM `([^`]+)`)", re.M)

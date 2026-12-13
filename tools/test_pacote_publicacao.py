@@ -980,7 +980,8 @@ confere(all(ok is True for _e, ok in join_ok), "Q11-03 classe: palavra não rese
 
 # rodada 12 do momento 3: CTE e tabela temporária só depois de declaradas
 for nome, sql, esperado in (
-        ("Q12-01 CTE que se lê no próprio corpo lê a tabela física", "WITH externa AS (SELECT 1 AS a FROM externa)\nSELECT\n  {colunas}\n" + ORIG + " WHERE e.loja <> 'x'", ["P03"]),
+        # rodada 16: a CTE do caso também não é usada pela consulta principal, então a P01 dispara junto
+        ("Q12-01 CTE que se lê no próprio corpo lê a tabela física", "WITH externa AS (SELECT 1 AS a FROM externa)\nSELECT\n  {colunas}\n" + ORIG + " WHERE e.loja <> 'x'", ["P01", "P03"]),
         ("Q12-01 CTE usada antes de declarada", "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM depois) AND EXISTS (WITH depois AS (SELECT 1) SELECT 1 FROM depois)", ["P03"]),
         ("Q12-03 janela nomeada não vira CTE", "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM w2) WINDOW w1 AS (ORDER BY e.dia), w2 AS (ORDER BY e.loja)", ["P03"]),
         ("Q12-01 CTE encadeada válida", "WITH a AS (SELECT * FROM `{origem}.pedido`), b AS (SELECT * FROM a)\nSELECT\n  {colunas}\nFROM b AS e WHERE e.loja <> 'x'", [])):
@@ -1032,6 +1033,21 @@ try:
 except kit.ErroUso as e:
     obtido = f"ErroUso: {e}"
 confere("P01" in obtido and "P15" in obtido, "Q15-02 forma A só com F1 reprova a regra do produto e as categorias", obtido)
+
+# rodada 16 do momento 3: CTE não usada pela resolução de fonte
+for nome, sql, esperado in (
+        ("Q16-01 CTE com o nome do apelido da fonte não é usada", "WITH e AS (SELECT COUNT(*) AS n FROM `{origem}.pedido`)\nSELECT\n  {colunas}\n" + ORIG, ["P01"]),
+        ("Q16-01 CTE com o nome de um apelido de coluna não é usada", "WITH aux AS (SELECT COUNT(*) AS n FROM `{origem}.pedido`)\nSELECT\n  {colunas}, 1 AS aux\n" + ORIG, ["P01"]),
+        ("Q16-01 CTE usada só por CTE não usada também não conta", "WITH a AS (SELECT COUNT(*) AS n FROM `{origem}.pedido`), b AS (SELECT * FROM a)\nSELECT\n  {colunas}\n" + ORIG, ["P01"]),
+        ("Q16-01 CTE interna homônima não marca a externa como usada", "WITH a AS (SELECT COUNT(*) AS n FROM `{origem}.pedido`), b AS (WITH a AS (SELECT * FROM `{origem}.pedido` WHERE valor > 0) SELECT * FROM a)\nSELECT\n  {colunas}\nFROM b AS e", ["P01"]),
+        ("Q16-01 CTE interna usada só pela externa não usada também não conta", "WITH a AS (WITH c AS (SELECT * FROM `{origem}.pedido`) SELECT COUNT(*) AS n FROM c)\nSELECT\n  {colunas}\n" + ORIG, ["P01"]),
+        ("Q16-01 CTE usada pela consulta principal é válida", "WITH a AS (SELECT * FROM `{origem}.pedido` WHERE valor > 0)\nSELECT\n  {colunas}\nFROM a AS e", [])):
+    try:
+        r, _ = ensaio(mut_m=regra(sql))
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
