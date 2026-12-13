@@ -24,7 +24,8 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 - Régua §0: ganho líquido por (b) — evita refazer pacote recusado pelo publicador, retrabalho medido no primeiro uso.
 - Mapa de impacto: `LIMITS.md` sem mudança (`build_limits.py --check` PASS); `check_core_agnostic.py` PASS; denylist sem
   mudança (o nome real do publicador fica fora do framework); cópia global das skills do dono (`~/.claude/skills`) a
-  sincronizar depois do merge; README e site sem mudança. Débitos: docx da ET no molde (fica com o gerador do projeto);
+  sincronizar depois do merge; site (`guia/web/index.html`): contagens da seção de provas atualizadas (80 de 121 provadas,
+  107 canários, 121 de 121), exigido por `test_marketing_claims.py`; README sem mudança. Débitos: docx da ET no molde (fica com o gerador do projeto);
   plataforma além do BigQuery.
 
 ### Regra global 13 — código padronizado em comunicados (28/11/2026)
