@@ -114,9 +114,7 @@ NAO_APELIDO = FIM_DE_FROM | {"ON", "USING", "JOIN", "LEFT", "RIGHT", "INNER", "F
                              "AND", "OR", "LATERAL", "FOR", "PIVOT", "UNPIVOT", "TABLESAMPLE", "WITH", "NATURAL"}
 
 
-NAO_FUNCAO = {"IN", "EXISTS", "ARRAY", "AS", "FROM", "JOIN", "UNNEST", "SELECT", "WHERE", "ON", "AND", "OR", "NOT", "WITH",
-              "OVER", "BY", "THEN", "ELSE", "WHEN", "CASE", "VALUES", "USING", "HAVING", "QUALIFY", "UNION", "ALL", "INTERSECT",
-              "EXCEPT", "DISTINCT", "LATERAL", "INTO", "TABLE", "VIEW", "RETURN", "IF"}
+FUNCOES_COM_FROM = {"EXTRACT", "TRIM", "SUBSTRING", "SUBSTR", "OVERLAY", "POSITION"}
 
 
 def nome_qualificado(toks, i):
@@ -175,7 +173,7 @@ def leituras(sql):
                 if not (prox[0] == "id" and prox[1].upper() in ("SELECT", "WITH", "FROM")):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
             antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
-            funcao = bool(antes_p) and antes_p not in NAO_FUNCAO  # EXTRACT(, TRIM(, WEEK( ...: o FROM de dentro não é consulta
+            funcao = antes_p in FUNCOES_COM_FROM  # lista branca: só nelas o FROM de dentro não é consulta
             pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "funcao": funcao})
             esperando, apos_unnest = False, False
         elif (tipo, v) == ("op", ")"):

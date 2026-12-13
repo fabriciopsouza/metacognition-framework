@@ -907,6 +907,14 @@ for nome, kw, esperado in (
         obtido = f"ErroUso: {e}"
     confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
 
+# rodada 8 do momento 3: FROM de função só em lista branca
+for nome, cond in (("BETWEEN", "e.loja BETWEEN (FROM `outro-proj.ds.tab`) AND 'z'"), ("LIKE", "e.loja LIKE (FROM `outro-proj.ds.tab`)"),
+                   ("ANY", "e.loja = ANY (FROM `outro-proj.ds.tab`)")):
+    r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\n" + ORIG + " WHERE " + cond))
+    confere("P03" in falhas(r), f"Q8-01 FROM sem SELECT depois de {nome} reprova", falhas(r))
+r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\n" + ORIG + " WHERE TRIM(BOTH 'x' FROM e.loja) <> ''"))
+confere(falhas(r) == [], "Q8-01 TRIM(BOTH ... FROM coluna) segue válido", falhas(r))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)
