@@ -340,7 +340,7 @@ no molde (D-04), execução no GCP, outra plataforma.
 | D-15 | gramática de SQL depois da r5 do momento 3 | fechada e conservadora; identidade construída de propósito é HUMANO | dono, pela ordem permanente (07/12/2026) |
 | D-16 | caminho de coluna como fonte | não aceito: todo nome com ponto em fonte é tabela; array de coluna só por UNNEST | dono, pela ordem permanente (07/12/2026) |
 | D-17 | transformação que conta na R1, depois da r17 do momento 3 (terceira reprovação seguida) | só a que chega ao resultado: de linha no caminho das linhas (principal e CTE ou tabela derivada lidas no FROM dele); de valor só na lista SELECT da principal; subconsulta de expressão não conta sozinha; janela em CTE lida só como coluna, subconsulta escalar na lista SELECT e consulta principal inteira entre parênteses reprovam (falsos positivos do lado seguro, remédio na SKILL.md). Alternativa descartada: linhagem de coluna (maior superfície, mais rodadas) | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
-| D-19 | rastreio de tabelas do GCP (regra do dono de 13/12/2026, recebida da coordenação das sessões; nome técnico pedido pelo dono) | do kit, fora do perfil: três blocos por tabela (origens e auxiliares), todos obrigatórios, com evidência vinculada por arquivo, sha256 e trecho; declaração humana de completude; GAP explica o que falta e não dispensa passo; NÃO VALIDADO exige GAP da tabela; a pipeline é o próprio pacote (verificadores `orquestracao` e `frescor` mais canário de dados por forma); resultado `rastreio_tabelas` com a tabela de rastreio, rc 1 com FALHA, e a tabela no PR ou handoff; bloco gerado na ET fica como débito (D-19b) | dono (a regra); autor (a forma, ajustável pelo dono) |
+| D-19 | rastreio de tabelas do GCP (regra do dono de 13/12/2026, recebida da coordenação das sessões; nome técnico pedido pelo dono) | do kit, fora do perfil: três blocos por tabela (origens e auxiliares), todos obrigatórios, com evidência vinculada por arquivo, sha256 e trecho (forma da evidência substituída pela D-20); declaração humana de completude; GAP explica o que falta e não dispensa passo; NÃO VALIDADO exige GAP da tabela; a pipeline é o próprio pacote (verificadores `orquestracao` e `frescor` mais canário de dados por forma); resultado `rastreio_tabelas` com a tabela de rastreio, rc 1 com FALHA, e a tabela no PR ou handoff; bloco gerado na ET fica como débito (D-19b) | dono (a regra); autor (a forma, ajustável pelo dono) |
 | D-20 | evidência da validação no rastreio, depois da 3ª reprovação seguida do bloco (momento 1 r1 e r2, momento 3 r1) | pela opção de menor risco (ordem permanente do dono): registro estruturado em JSON de `evidencias/` (tabela qualificada, veredito, referência e data em campos próprios, um por tabela, comparados sem normalização) no lugar do trecho livre com leitura do veredito; universo de SQL fechado por sufixo de ambiente; campo nulo não conta como texto na orquestração e no frescor | dono, pela ordem permanente (07/12/2026) |
 
 ## 10. Tratamento das rodadas
@@ -374,7 +374,7 @@ política · M3-37 contagem.
 D-19 (bloco do rastreio de tabelas): momento 1 r1 Codex REPROVADO (3 altos: tabela fora dos SQL de produção, ordem
 dos SQL sem vínculo, evidência sem vínculo; 5 médios: canário por forma, identidade e GAP geral, casos por campo, casos de
 pipeline e de duas tabelas, tabela no PR ou handoff), tratados nesta versão: `auxiliares`, SQL de desenvolvimento, medições e
-declaração `rastreio`; verificadores `orquestracao` e `frescor`; evidência `{arquivo, sha256, chave}`; canário de dados por
+declaração `rastreio`; verificadores `orquestracao` e `frescor`; evidência `{arquivo, sha256, chave}` (substituída pela D-20); canário de dados por
 forma; nome qualificado e `gaps_pacote`; A6 por campo; SKILL.md, regra 7 e saída. r2 Sonnet REPROVADO (1 médio: a trava
 de NÃO VALIDADO só pegava a grafia exata; 2 baixos: homônimo reaproveitando a chave e conferência textual frouxa da
 SKILL.md), tratados com teste: veredito lido normalizado, nome qualificado no homônimo, conferência da fase (d), da regra 7 e
@@ -383,7 +383,9 @@ momento 1), sem rodada só da especificação (mesmo critério da D-13). Momento
 da evidência escondia a negação, homônimo de outro projeto aceitava a mesma prova, nulo aceito como texto na pipeline; 3
 médios: SQL sem sufixo de ambiente fora do rastreio, leitura normalizada do veredito, casos do A6 sem isolar o motivo; 1
 baixo: fase (d) sem auxiliares). Terceira reprovação seguida: D-20 (redesenho pela opção de menor risco) e A6 com o motivo
-conferido em cada caso.
+conferido em cada caso. Momento 3 r2 Sonnet APROVADO COM RESSALVAS (nenhum dano real; 3 baixos: `$` aceitava quebra de
+linha no fim de identificador, três casos de nulo sem cobertura, D-19 sem a remissão à D-20), aplicados no fechamento com
+teste.
 
 ## 11. Checklist dos princípios (coluna do autor)
 

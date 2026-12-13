@@ -78,8 +78,8 @@ def dentro(raiz, rel):
     return cam
 
 
-IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}$")
-PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$")
+IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}\Z")  # \Z: "$" aceitaria "\n" no fim
+PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]\Z")
 
 
 class ErroLexico(Exception):
@@ -1871,7 +1871,7 @@ def v_frescor(p, r):
     f, pf = p.m.get("frescor") or {}, p.perfil["frescor"]
     if f.get("regime") not in pf["niveis"]:
         return "FALHA", "regime fora dos níveis do perfil"
-    cad = f.get("cadencia") or {}
+    cad = f.get("cadencia") if isinstance(f.get("cadencia"), dict) else {}
     if cad.get("classificacao") not in ("observada", "confirmada") or not tem_texto(cad.get("evidencia")):
         return "FALHA", "cadência sem classificação ou evidência"
     if f["regime"] in pf.get("indesejaveis", []) and not tem_texto(f.get("justificativa")):
