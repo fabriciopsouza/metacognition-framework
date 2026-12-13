@@ -5,6 +5,27 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 ## [Não lançado]
 
+### Skill pacote-publicacao: pacote de objetos de dados para publicador terceiro (13/12/2026)
+
+- `.agent/skills/pacote-publicacao/SKILL.md`: fases (a) a (h) — perfil do publicador lido da biblioteca da empresa,
+  critérios antes do desenho, produto e grão sem réplica da camada anterior, medição das origens, geração por manifesto,
+  carga com `ASSERT`, conferência com contrato de códigos e uma sabotagem por verificação, e-mail curto com código, checklist
+  de envio; envio, produção e acesso a terceiro só com a frase literal do dono. Pedido do dono de 12/12/2026 (tarefa
+  T-20261212-2339 do orquestrador multi-IA). [CONFIRMADO]
+- `.agent/skills/pacote-publicacao/kit/pacote.py` (biblioteca padrão; BigQuery): `iniciar`, `resolver-perfil`, `gerar`,
+  `medir-sql`, `verificar`, `hash`, `comparar`. O verificador roda as regras do perfil por catálogo de verificadores genéricos
+  (nível ESTÁTICO, EVIDÊNCIA ou HUMANO declarado); o perfil e o manifesto trazem tudo o que é do publicador e do objeto.
+- `tools/test_pacote_publicacao.py` (canário, só dado fictício em `tools/fixtures/pacote_publicacao/`): pacote limpo
+  aprovado, oito sabotagens com o id exato, um teste de reprovação por regra, leitores de evidência, comparador, ausência de
+  nome de cliente, dataset ou tabela na skill, resolução do perfil pela biblioteca e checklist em xlsx (91 verificações).
+- `capabilities.json`/`CAPABILITIES.md`: capacidade `pacote-publicacao` (fail-closed, com mutação).
+- Especificação: `docs/specs/pacote-publicacao/spec.md` (v8; momento 1 com sete rodadas, histórico no próprio arquivo).
+- Régua §0: ganho líquido por (b) — evita refazer pacote recusado pelo publicador, retrabalho medido no primeiro uso.
+- Mapa de impacto: `LIMITS.md` sem mudança (`build_limits.py --check` PASS); `check_core_agnostic.py` PASS; denylist sem
+  mudança (o nome real do publicador fica fora do framework); cópia global das skills do dono (`~/.claude/skills`) a
+  sincronizar depois do merge; README e site sem mudança. Débitos: docx da ET no molde (fica com o gerador do projeto);
+  plataforma além do BigQuery.
+
 ### Regra global 13 — código padronizado em comunicados (28/11/2026)
 
 - `.claude/global/CLAUDE-global.md`: regra 13, ordem do dono de 28/11/2026. E-mail, Teams ou chamado redigido para envio leva
