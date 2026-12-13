@@ -94,7 +94,7 @@ TOKEN = re.compile(
     r"|(?P<com>--[^\r\n]*|\#[^\r\n]*|/\*.*?\*/)"  # comentário de linha termina em \r ou \n, como no BigQuery
     r"|(?P<str>" + _TEXTO + ")"
     r"|(?P<crase>`[^`\n]*`)"
-    r"|(?P<num>\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)"  # 1. e 3. são números (FLOAT64)
+    r"|(?P<num>\d+(?:\.\d+|\.(?![A-Za-z_]))?(?:[eE][+-]?\d+)?)"  # 1. e 3. são números; 123.ds é número, ponto e nome
     r"|(?P<id>[A-Za-z_]\w*)"
     r"|(?P<op>\|>|<>|!=|<=|>=|\|\||.)", re.S)
 
@@ -113,7 +113,7 @@ def lexico(sql):
             raise ErroLexico("sintaxe de pipe (|>) não suportada pelo kit")
         if tipo == "crase" and "\\" in v:
             raise ErroLexico("identificador entre crases com barra invertida não suportado pelo kit")
-        if tipo == "id" and out and out[-1] == ("op", "."):
+        if tipo == "id" and out and out[-1] == ("op", ".") and not (len(out) > 1 and out[-2][0] == "num"):
             tipo = "campo"  # x.delete, e.over: parte de caminho, nunca palavra-chave
         out.append((tipo, v))
     return out
@@ -167,25 +167,26 @@ def leituras(sql):
     parênteses separa o FROM de consulta do FROM de função, como EXTRACT(YEAR FROM x) e IS DISTINCT FROM). Devolve
     (nomes qualificados, fontes não reconhecidas: nome simples que não é CTE nem tabela temporária, função de tabela)."""
     toks = lexico(sql)
-    conhecidos = set()
+    temporarias = set()  # tabela temporária vale no script inteiro; CTE só no escopo em que foi declarada e nos internos
     for k in range(len(toks) - 2):
         a, b, c = toks[k], toks[k + 1], toks[k + 2]
-        antes = toks[k - 1][1].upper() if k and toks[k - 1][0] == "id" else ""
-        if a[0] in ("id", "crase") and b[0] == "id" and b[1].upper() == "AS" and c == ("op", "(") and antes != "WINDOW":
-            conhecidos.add(a[1].strip("`").lower())
         if a[0] == "id" and a[1].upper() in ("TEMP", "TEMPORARY") and b[0] == "id" and b[1].upper() == "TABLE" and c[0] == "id":
-            conhecidos.add(c[1].lower())
+            temporarias.add(c[1].lower())
     refs, ruins = set(), []
-    pilha = [{"select": False, "from": False, "apelidos": set()}]
+    pilha = [{"select": False, "from": False, "apelidos": set(), "ctes": set()}]
     esperando, i, apos_unnest = False, 0, False
     while i < len(toks):
         tipo, v = toks[i]
         V = v.upper() if tipo == "id" else v
         topo = pilha[-1]
+        antes_tk = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
+        if tipo in ("id", "crase") and i + 2 < len(toks) and toks[i + 1][0] == "id" and toks[i + 1][1].upper() == "AS" \
+                and toks[i + 2] == ("op", "(") and antes_tk != "WINDOW" and not esperando:
+            topo["ctes"].add(v.strip("`").lower())  # nome AS ( ... ): CTE deste escopo
         if (tipo, v) == ("op", ";"):
-            pilha, esperando = [{"select": False, "from": False, "apelidos": set()}], False
+            pilha, esperando = [{"select": False, "from": False, "apelidos": set(), "ctes": set()}], False
         elif (tipo, v) == ("op", "["):
-            pilha.append({"select": False, "from": False, "apelidos": set(), "colchete": True})
+            pilha.append({"select": False, "from": False, "apelidos": set(), "ctes": set(), "colchete": True})
         elif (tipo, v) == ("op", "]"):
             if len(pilha) > 1 and pilha[-1].get("colchete"):
                 pilha.pop()
@@ -196,7 +197,7 @@ def leituras(sql):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
             antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             funcao = antes_p in FUNCOES_COM_FROM  # lista branca: só nelas o FROM de dentro não é consulta
-            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "funcao": funcao})
+            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "ctes": set(), "funcao": funcao})
             esperando, apos_unnest = False, False
         elif (tipo, v) == ("op", ")"):
             fr = pilha.pop() if len(pilha) > 1 else pilha[0]
@@ -222,7 +223,7 @@ def leituras(sql):
                     pass  # caminho de coluna de uma fonte já declarada no escopo (ex.: p.itens), não tabela
                 elif "." in nome:
                     refs.add(nome)
-                elif nome.lower() not in conhecidos:
+                elif nome.lower() not in temporarias and not any(nome.lower() in f["ctes"] for f in pilha):
                     ruins.append(nome)
                 i = ler_apelido(toks, j, topo["apelidos"])
                 continue

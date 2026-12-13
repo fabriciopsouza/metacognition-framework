@@ -954,6 +954,29 @@ confere(all(classe_ok), "Q10-01/02 classe: palavra não reservada ou literal ant
 r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\n" + ORIG + " JOIN `{origem}.pedido` AS u ON e.loja = ['a', 'b'][OFFSET(0)]"))
 confere(falhas(r) == [], "Q10-03 colchete na condição do JOIN não vira fonte", falhas(r))
 
+# rodada 11 do momento 3
+for nome, kw, esperado in (
+        ("Q11-01 CTE de subconsulta não isenta leitura homônima de fora", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM externa WHERE EXISTS (WITH externa AS (SELECT 1) SELECT 1 FROM externa))")}, ["P03"]),
+        ("Q11-02 projeto com sufixo numérico sem crase é origem válida", {"mut_m": lambda m: (m["ambientes"]["prd"].update(origem="exemplo-hub-123.trusted_vendas"),
+                                                                                       m["ambientes"]["dev"].update(origem="exemplo-hub-123.trusted_vendas"),
+                                                                                       m.update(regra_sql=m["regra_sql"].replace("`{origem}.pedido`", "{origem}.pedido")))}, [])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+join_ok = []
+for expr in ("delete", "x.delete", "1.", "3.", "safe", "`delete`", "x.over", "offset"):
+    sql = ("SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM `{origem}.pedido` AS x JOIN `{origem}.pedido` AS w ON x.loja = "
+           + expr + " JOIN `outro-proj.ds.tab` AS y ON TRUE)")
+    try:
+        r, _ = ensaio(mut_m=regra(sql))
+        join_ok.append((expr, "P03" in falhas(r)))
+    except kit.ErroUso as e:
+        join_ok.append((expr, f"ErroUso: {e}"[:60]))
+confere(all(ok is True for _e, ok in join_ok), "Q11-03 classe: palavra não reservada ou literal antes de JOIN não esconde leitura (P03 estrito)", join_ok)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)
