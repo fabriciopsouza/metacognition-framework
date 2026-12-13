@@ -843,7 +843,8 @@ def recodifica_loja(m):
 for nome, kw, esperado in (
         ("Q4-01 aspas triplas não escondem leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", (SELECT \x27\x27\x27it\x27s --\x27\x27\x27 AS z FROM outro.ds.tab) AS q")}, ["P01", "P03"]),  # réplica com leitura a mais
         ("Q4-02 fonte entre parênteses de junção", {"mut_m": regra("SELECT\n  {colunas}\nFROM (`{origem}.pedido` AS e JOIN `outro-proj.ds.tab` AS q USING (id_pedido))")}, ["P03"]),
-        ("Q4-04 caminho de coluna de fonte do escopo não é tabela", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", e.itens AS i WHERE e.loja > 'a'")}, []),
+        ("Q4-04/D-16 caminho de coluna como fonte reprova (array de coluna só por UNNEST)", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", e.itens AS i WHERE e.loja > 'a'")}, ["P03"]),
+        ("D-16 UNNEST de coluna é aceito", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", UNNEST(e.itens) AS i WHERE e.loja > 'a'")}, []),
         ("Q4-05 CASE coluna WHEN recodifica (não é réplica)", {"mut_m": recodifica_loja}, [])):
     try:
         r, _ = ensaio(**kw)
@@ -869,7 +870,7 @@ for nome, kw, esperado in (
         ("Q1-38 UNNEST de array constante é réplica", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", UNNEST([1]) AS i")}, ["P01"]),
         ("Q1-39 IF de identidade é réplica", {"mut_m": identidade("IF(TRUE, e.loja, e.loja)")}, ["P01"]),
         ("Q1-39 CASE com resultados iguais é réplica", {"mut_m": identidade("CASE e.loja WHEN 'a' THEN e.loja ELSE e.loja END")}, ["P01"]),
-        ("Q1-40 apelido entre crases no escopo", {"mut_m": regra("SELECT\n  {colunas}\nFROM `{origem}.pedido` AS `e`, e.itens AS i WHERE e.loja > 'a'")}, [])):
+        ("Q1-40/D-16 apelido entre crases e UNNEST de coluna", {"mut_m": regra("SELECT\n  {colunas}\nFROM `{origem}.pedido` AS `e`, UNNEST(e.itens) AS i WHERE e.loja > 'a'")}, [])):
     try:
         r, _ = ensaio(**kw)
         obtido = falhas(r)

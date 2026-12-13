@@ -72,8 +72,8 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
    pergunta de fato.
 5. Nenhum nome de empresa, pessoa ou tabela nesta skill nem no kit: tudo vem do perfil e do manifesto.
 6. Gramática de SQL fechada: o kit reprova o que não garante entender (sintaxe de pipe, crase com barra invertida, fonte
-   entre parênteses sem SELECT, FROM sem SELECT, instrução extra). Array dentro de STRUCT se lê com `UNNEST(...)`, não por
-   caminho de três partes; projeto com segmento de dígito seguido de letra vai entre crases. CTE recursiva não é suportada.
+   entre parênteses sem SELECT, FROM sem SELECT, instrução extra). Array de coluna (inclusive dentro de STRUCT) se lê só com `UNNEST(...)`: todo nome
+   com ponto em posição de fonte é tabela; projeto com segmento de dígito seguido de letra vai entre crases. CTE recursiva não é suportada.
    Identidade montada de propósito (função que devolve a própria coluna) é limite HUMANO, coberto
    pela prova da regra com sabotagem executada.
 

@@ -17,7 +17,7 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
   (nível ESTÁTICO, EVIDÊNCIA ou HUMANO declarado); o perfil e o manifesto trazem tudo o que é do publicador e do objeto.
 - `tools/test_pacote_publicacao.py` (canário, só dado fictício em `tools/fixtures/pacote_publicacao/`): pacote limpo
   aprovado, oito sabotagens com o id exato, um teste de reprovação por regra, leitores de evidência, comparador, ausência de
-  nome de cliente, dataset ou tabela na skill, resolução do perfil pela biblioteca e checklist em xlsx (214 verificações, depois da pré-revisão, do edge-case-hunter e de treze rodadas
+  nome de cliente, dataset ou tabela na skill, resolução do perfil pela biblioteca e checklist em xlsx (215 verificações, depois da pré-revisão, do edge-case-hunter e de treze rodadas
   do momento 3; gramática de SQL fechada: o que o kit não entende reprova). Análise de SQL léxica e única (tokenizador), sem expressão regular sobre SQL.
 - `capabilities.json`/`CAPABILITIES.md`: capacidade `pacote-publicacao` (fail-closed, com mutação).
 - Especificação: `docs/specs/pacote-publicacao/spec.md` (v8; momento 1 com sete rodadas, histórico no próprio arquivo).

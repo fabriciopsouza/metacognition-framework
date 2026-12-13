@@ -219,15 +219,8 @@ def leituras(sql):
                     ruins.append(f"função de tabela {nome}")
                     i = j
                     continue
-                vistos = set()
-                for f in reversed(pilha):  # subconsulta em posição de fonte não enxerga os apelidos de fora dela
-                    vistos |= f["apelidos"]
-                    if f.get("fonte"):
-                        break
-                crase_inteira = any(tp == "crase" and "." in vv for tp, vv in toks[i:j])  # `a.b` entre crases é tabela
-                if nome.count(".") == 1 and not crase_inteira and nome.split(".")[0].lower() in vistos:
-                    pass  # caminho de coluna de uma fonte já declarada no escopo (ex.: p.itens), não tabela
-                elif "." in nome:
+                # D-16: todo nome com ponto em posição de fonte é tabela (array de coluna só por UNNEST(...))
+                if "." in nome:
                     refs.add(nome)
                 elif nome.lower() not in temporarias and not any(nome.lower() in f["ctes"] for f in pilha):
                     ruins.append(nome)
