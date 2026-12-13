@@ -24,7 +24,12 @@ permanente do dono (trava de rodadas disparada: redesenhar pela opção de menor
 ser léxica e única (tokenizador com texto, comentário, crase e profundidade de parênteses), usada na detecção de `;`, no
 inventário de leituras (só fontes da cláusula FROM de uma consulta, com apelidos do escopo) e na detecção de filtro ou CASE
 constante; o que segue semântico (junção identidade, tautologia que depende de coluna) é HUMANO declarado. Destino intacto
-passa a ser provado script a script. r4 Sonnet.
+passa a ser provado script a script. r4 Sonnet REPROVADO (3 altos) e r5 Codex REPROVADO (5 altos), contornos menores a cada
+rodada. D-15, pela mesma ordem: gramática de SQL fechada e conservadora (o que o tokenizador não garante entender reprova:
+aspas triplas reconhecidas, crase com escape recusada, pipe recusado, fonte entre parênteses só com SELECT ou WITH, apelido
+por ramo de consulta composta, caminho de coluna só com duas partes); identidades óbvias (IF ou CASE de resultados iguais,
+UNNEST de array constante) não contam como transformação; identidade construída de propósito por quem escreve o manifesto é
+limite HUMANO, coberto pela prova da regra (verificação que bloqueia, com sabotagem executada). r6 Sonnet.
 
 ## 1. Objetivo
 
@@ -278,6 +283,7 @@ no molde (D-04), execução no GCP, outra plataforma.
 | D-09 | gatilho literal com o nome do publicador | regra local do dono, texto pronto: "Pacote ao publicador <nome> (ou "pacote <nome>"): carregar a skill pacote-publicacao com a biblioteca da empresa e o publicador <slug>" | dono (recomendação: acrescentar) |
 | D-10 | conformidade do pacote histórico | relatório medido (A2-l), não portão; FALHA vira achado ao solicitante | autor (redesenho da r3) |
 | D-11 | vocabulário do protocolo do kit (seção 4.3) | no kit, documentado na SKILL.md; o perfil parametriza só critérios do publicador | dono, pela recomendação (ordem permanente "seguir recomendado sempre", 06/12/2026) |
+| D-15 | gramática de SQL depois da r5 do momento 3 | fechada e conservadora; identidade construída de propósito é HUMANO | dono, pela ordem permanente (07/12/2026) |
 | D-14 | análise de SQL depois da r3 do momento 3 | léxica e única (seção 0), no lugar das expressões regulares | dono, pela ordem permanente (07/12/2026) |
 | D-13 | seguir depois da r7 | tratar os 9 achados no código e no canário e construir; o momento 3 revisa especificação e código juntos | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
 | D-12 | seguir depois da r6 | v7 pontual e r7 Codex; só médio ou baixo na r7: construir com os achados no checklist do momento 3 | dono, pela recomendação (mesma ordem; 07/12/2026: seguir sem perguntar) |

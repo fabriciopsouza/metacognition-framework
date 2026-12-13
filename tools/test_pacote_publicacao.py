@@ -835,11 +835,16 @@ for nome, mut in (("comunicacao.email vazio", lambda pv: pv["comunicacao"].updat
     confere(rc_de(lambda: kit.validar_perfil(pv)) == 2, f"Q1-32 perfil com {nome}: rc 2")
 
 # rodada 4 do momento 3
+def recodifica_loja(m):
+    m["regra_sql"] = "SELECT\n  {colunas}\n" + ORIG
+    col(m, "vdia_cod_loja")["expr"] = "CASE e.loja WHEN 'a' THEN 'A' ELSE e.loja END"
+
+
 for nome, kw, esperado in (
         ("Q4-01 aspas triplas não escondem leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", (SELECT \x27\x27\x27it\x27s --\x27\x27\x27 AS z FROM outro.ds.tab) AS q")}, ["P01", "P03"]),  # réplica com leitura a mais
         ("Q4-02 fonte entre parênteses de junção", {"mut_m": regra("SELECT\n  {colunas}\nFROM (`{origem}.pedido` AS e JOIN `outro-proj.ds.tab` AS q USING (id_pedido))")}, ["P03"]),
         ("Q4-04 caminho de coluna de fonte do escopo não é tabela", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", e.itens AS i WHERE e.loja > 'a'")}, []),
-        ("Q4-05 CASE coluna WHEN recodifica (não é réplica)", {"mut_m": regra("SELECT\n  {colunas}, CASE e.loja WHEN 'a' THEN 1 END AS z\n" + ORIG)}, [])):
+        ("Q4-05 CASE coluna WHEN recodifica (não é réplica)", {"mut_m": recodifica_loja}, [])):
     try:
         r, _ = ensaio(**kw)
         obtido = falhas(r)
@@ -849,6 +854,32 @@ for nome, kw, esperado in (
 for nome, sql in (("Q4-01 ';' depois de aspas triplas", "SELECT\n  {colunas}\n" + ORIG + " WHERE \x27\x27\x27it\x27s -- \x27\x27\x27 IS NOT NULL ; CREATE TABLE x.y.z AS SELECT 1"),
                   ("Q4-03 sintaxe de pipe", "FROM `outro-proj.ds.tab` |> AGGREGATE SUM(valor) AS valor_total GROUP BY loja")):
     confere(rc_de(lambda: ensaio(mut_m=regra(sql))) == 2, f"{nome}: gerar recusa (rc 2)")
+
+# rodada 5 do momento 3: gramática fechada e identidades
+def identidade(expr):
+    def f(m):
+        m["regra_sql"] = "SELECT\n  {colunas}\n" + ORIG
+        col(m, "vdia_cod_loja")["expr"] = expr
+    return f
+
+
+for nome, kw, esperado in (
+        ("Q1-37 apelido de um ramo do UNION não esconde leitura do outro",
+         {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (SELECT loja FROM `{origem}.pedido` AS outro UNION ALL SELECT x FROM outro.ds.tab)")}, ["P03"]),
+        ("Q1-38 UNNEST de array constante é réplica", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", UNNEST([1]) AS i")}, ["P01"]),
+        ("Q1-39 IF de identidade é réplica", {"mut_m": identidade("IF(TRUE, e.loja, e.loja)")}, ["P01"]),
+        ("Q1-39 CASE com resultados iguais é réplica", {"mut_m": identidade("CASE e.loja WHEN 'a' THEN e.loja ELSE e.loja END")}, ["P01"]),
+        ("Q1-40 apelido entre crases no escopo", {"mut_m": regra("SELECT\n  {colunas}\nFROM `{origem}.pedido` AS `e`, e.itens AS i WHERE e.loja > 'a'")}, [])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+for nome, sql in (("Q1-35 crase com escape", "SELECT\n  {colunas}\n" + ORIG + " WHERE 1 = (SELECT 1 AS `a\\`--` FROM outro.ds.tab)"),):
+    confere(rc_de(lambda: ensaio(mut_m=regra(sql))) == 2, f"{nome}: gerar recusa (rc 2)")
+r, _ = ensaio(mut_m=regra("SELECT\n  {colunas}\nFROM ((SELECT 1) AS z JOIN outro.ds.tab AS q ON TRUE)"))
+confere("P03" in falhas(r), "Q1-36 parênteses aninhados em posição de fonte reprovam", falhas(r))
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")

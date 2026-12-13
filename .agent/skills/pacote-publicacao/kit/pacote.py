@@ -96,6 +96,8 @@ def lexico(sql):
             raise ErroLexico("texto, crase ou comentário sem fechamento")
         if tipo == "op" and v == "|>":
             raise ErroLexico("sintaxe de pipe (|>) não suportada pelo kit")
+        if tipo == "crase" and "\\" in v:
+            raise ErroLexico("identificador entre crases com barra invertida não suportado pelo kit")
         out.append((tipo, v))
     return out
 
@@ -134,8 +136,8 @@ def ler_apelido(toks, j, apelidos):
     """Lê o apelido opcional depois de uma fonte e o guarda no escopo dado."""
     if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() == "AS":
         j += 1
-    if j < len(toks) and toks[j][0] == "id" and toks[j][1].upper() not in NAO_APELIDO:
-        apelidos.add(toks[j][1].lower())
+    if j < len(toks) and ((toks[j][0] == "id" and toks[j][1].upper() not in NAO_APELIDO) or toks[j][0] == "crase"):
+        apelidos.add(toks[j][1].strip("`").lower())
         j += 1
     return j
 
@@ -165,7 +167,7 @@ def leituras(sql):
         elif (tipo, v) == ("op", "("):
             if esperando and not apos_unnest:
                 prox = toks[i + 1] if i + 1 < len(toks) else ("", "")
-                if not (prox == ("op", "(") or (prox[0] == "id" and prox[1].upper() in ("SELECT", "WITH", "FROM"))):
+                if not (prox[0] == "id" and prox[1].upper() in ("SELECT", "WITH", "FROM")):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
             pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set()})
             esperando, apos_unnest = False, False
@@ -185,7 +187,7 @@ def leituras(sql):
                     i = j
                     continue
                 vistos = set().union(*(f["apelidos"] for f in pilha))
-                if "." in nome and nome.split(".")[0].lower() in vistos:
+                if nome.count(".") == 1 and nome.split(".")[0].lower() in vistos:
                     pass  # caminho de coluna de uma fonte já declarada no escopo (ex.: p.itens), não tabela
                 elif "." in nome:
                     refs.add(nome)
@@ -197,6 +199,7 @@ def leituras(sql):
                 ruins.append(f"fonte não reconhecida: {v}")
         elif tipo == "id" and V == "SELECT":
             topo["select"], topo["from"] = True, False
+            topo["apelidos"] = set()  # cada ramo de uma consulta composta tem os seus apelidos
         elif tipo == "id" and V == "FROM":
             antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
             inicio = i == 0 or toks[i - 1] in (("op", ";"), ("op", "(")) or antes == "AS"
@@ -238,6 +241,33 @@ def _constante(trecho):
                for tp, v in trecho)
 
 
+def _argumentos(toks, i):
+    """Argumentos (listas de tokens) da chamada cujo '(' está em i, separados pelas vírgulas do primeiro nível."""
+    args, atual, nivel, j = [], [], 0, i + 1
+    while j < len(toks):
+        tk = toks[j]
+        if tk == ("op", "("):
+            nivel += 1
+        elif tk == ("op", ")"):
+            if nivel == 0:
+                args.append(atual)
+                return args, j
+            nivel -= 1
+        elif tk == ("op", ",") and nivel == 0:
+            args.append(atual)
+            atual = []
+            j += 1
+            continue
+        atual.append(tk)
+        j += 1
+    args.append(atual)
+    return args, j
+
+
+def _tem_coluna(trecho):
+    return any(tp in ("id", "crase") and (tp == "crase" or v.upper() not in CONST_ID) for tp, v in trecho)
+
+
 def transforma(sql):
     """O SQL transforma a origem? Janela, agrupamento, agregação, junção, união, DISTINCT, filtro ou CASE que dependem de
     alguma coluna. Filtro e CASE só com constantes não contam (WHERE TRUE OR FALSE, WHERE (1 = 1), CASE WHEN FALSE)."""
@@ -252,10 +282,12 @@ def transforma(sql):
         if V in AGREGA and prox == ("op", "("):
             return True
         if V == "UNNEST" and prox == ("op", "("):
-            return True
+            args, _ = _argumentos(toks, i + 1)
+            if any(_tem_coluna(a) for a in args):  # UNNEST de array constante não expande a origem
+                return True
         if V == "IF" and prox == ("op", "("):
-            fim = _fim_da_clausula(toks, i + 2, set())
-            if not _constante(toks[i + 2:fim]):
+            args, _ = _argumentos(toks, i + 1)
+            if len(args) == 3 and not _constante(args[0]) and args[1] != args[2]:
                 return True
         if V in ("WHERE", "QUALIFY", "HAVING"):
             fim = _fim_da_clausula(toks, i + 1, FIM_DE_FROM | {"SELECT"})
@@ -265,6 +297,23 @@ def transforma(sql):
             fim = _fim_da_clausula(toks, i + 1, {"END"})
             corpo, k, conds = toks[i + 1:fim], 0, []
             primeiro_when = next((m for m, x in enumerate(corpo) if x[0] == "id" and x[1].upper() == "WHEN"), len(corpo))
+            # resultados (THEN e ELSE) iguais: o CASE devolve sempre o mesmo valor e não transforma nada
+            resultados, atual, coletando = [], [], False
+            for x in corpo:
+                if x[0] == "id" and x[1].upper() in ("THEN", "ELSE"):
+                    if coletando:
+                        resultados.append(atual)
+                    atual, coletando = [], True
+                elif x[0] == "id" and x[1].upper() == "WHEN":
+                    if coletando:
+                        resultados.append(atual)
+                    atual, coletando = [], False
+                elif coletando:
+                    atual.append(x)
+            if coletando:
+                resultados.append(atual)
+            if len({tuple(r) for r in resultados}) <= 1:
+                continue
             if corpo[:primeiro_when] and not _constante(corpo[:primeiro_when]):
                 return True  # CASE coluna WHEN ...: recodifica a coluna
             while k < len(corpo):
