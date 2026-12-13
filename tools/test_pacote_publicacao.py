@@ -895,6 +895,18 @@ for nome, kw, esperado in (
         obtido = f"ErroUso: {e}"
     confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
 
+# rodada 7 do momento 3
+for nome, kw, esperado in (
+        ("Q1-42 subconsulta de fonte não herda apelido lateral", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " JOIN (SELECT * FROM e.tab) AS q ON TRUE")}, ["P03"]),
+        ("Q1-43 EXTRACT(WEEK(MONDAY) FROM coluna) é válido", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE EXTRACT(WEEK(MONDAY) FROM e.dia) > 1")}, []),
+        ("Q1-44 FROM sem SELECT no início de escopo, mesmo de origem declarada", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (FROM `{origem}.pedido`)")}, ["P03"])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

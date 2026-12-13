@@ -114,6 +114,11 @@ NAO_APELIDO = FIM_DE_FROM | {"ON", "USING", "JOIN", "LEFT", "RIGHT", "INNER", "F
                              "AND", "OR", "LATERAL", "FOR", "PIVOT", "UNPIVOT", "TABLESAMPLE", "WITH", "NATURAL"}
 
 
+NAO_FUNCAO = {"IN", "EXISTS", "ARRAY", "AS", "FROM", "JOIN", "UNNEST", "SELECT", "WHERE", "ON", "AND", "OR", "NOT", "WITH",
+              "OVER", "BY", "THEN", "ELSE", "WHEN", "CASE", "VALUES", "USING", "HAVING", "QUALIFY", "UNION", "ALL", "INTERSECT",
+              "EXCEPT", "DISTINCT", "LATERAL", "INTO", "TABLE", "VIEW", "RETURN", "IF"}
+
+
 def nome_qualificado(toks, i):
     """Lê um nome de tabela (partes com crase ou sem, ligadas por ponto; hífen dentro do nome do projeto)."""
     nome, j = "", i
@@ -169,7 +174,9 @@ def leituras(sql):
                 prox = toks[i + 1] if i + 1 < len(toks) else ("", "")
                 if not (prox[0] == "id" and prox[1].upper() in ("SELECT", "WITH", "FROM")):
                     ruins.append("fonte entre parênteses sem SELECT (junção entre parênteses não suportada)")
-            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set()})
+            antes_p = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
+            funcao = bool(antes_p) and antes_p not in NAO_FUNCAO  # EXTRACT(, TRIM(, WEEK( ...: o FROM de dentro não é consulta
+            pilha.append({"select": False, "from": False, "fonte": esperando, "apelidos": set(), "funcao": funcao})
             esperando, apos_unnest = False, False
         elif (tipo, v) == ("op", ")"):
             fr = pilha.pop() if len(pilha) > 1 else pilha[0]
@@ -186,7 +193,11 @@ def leituras(sql):
                     ruins.append(f"função de tabela {nome}")
                     i = j
                     continue
-                vistos = set().union(*(f["apelidos"] for f in pilha))
+                vistos = set()
+                for f in reversed(pilha):  # subconsulta em posição de fonte não enxerga os apelidos de fora dela
+                    vistos |= f["apelidos"]
+                    if f.get("fonte"):
+                        break
                 if nome.count(".") == 1 and nome.split(".")[0].lower() in vistos:
                     pass  # caminho de coluna de uma fonte já declarada no escopo (ex.: p.itens), não tabela
                 elif "." in nome:
@@ -202,10 +213,11 @@ def leituras(sql):
             topo["apelidos"] = set()  # cada ramo de uma consulta composta tem os seus apelidos
         elif tipo == "id" and V == "FROM":
             antes = toks[i - 1][1].upper() if i and toks[i - 1][0] == "id" else ""
-            inicio = i == 0 or toks[i - 1] in (("op", ";"), ("op", "(")) or antes == "AS"
-            if (topo["select"] or inicio) and antes not in ("DISTINCT", "DELETE"):
+            if antes in ("DISTINCT", "DELETE") or (not topo["select"] and topo.get("funcao")):
+                pass  # IS DISTINCT FROM, DELETE FROM, EXTRACT(... FROM ...): não é leitura de consulta
+            elif topo["select"]:
                 topo["from"], esperando = True, True
-            elif not topo["select"] and not antes:
+            else:
                 ruins.append("FROM sem SELECT no escopo (consulta não suportada pelo kit)")
         elif tipo == "id" and V in FIM_DE_FROM:
             topo["from"] = False
