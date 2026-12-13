@@ -631,12 +631,13 @@ def gerar(manifesto, saida, perfil):
         json.dump(m, fh, ensure_ascii=False, indent=1)
         fh.write("\n")
     xlsx = os.path.join(saida, "checklist-envio.xlsx")
-    rb = runbook()
-    for args in (["gerar", "--out", xlsx, "--conteudo", os.path.join(saida, "checklist-envio.json")], ["conferir", xlsx]):
-        q = subprocess.run([sys.executable, "-B", rb] + args, capture_output=True)
-        if q.returncode != 0:
-            raise ErroUso(f"checklist em xlsx: runbook_analise {args[0]} rc {q.returncode}: "
-                          f"{(q.stderr or q.stdout).decode('utf-8', 'replace').strip()[:300]}")
+    rb = runbook_mod()
+    try:
+        achados = rb.gerar(os.path.join(saida, "checklist-envio.json"), xlsx) or runbook_conferir(xlsx)
+    except rb.ErroUso as e:
+        raise ErroUso(f"checklist em xlsx: {e}")
+    if achados:
+        raise ErroUso("checklist em xlsx reprovada pelo gerador de runbook: " + "; ".join(achados[:3]))
     return sorted(arqs) + ["manifesto.json", "checklist-envio.xlsx"]
 
 
@@ -1579,6 +1580,32 @@ def runbook():
                                          "runbook_analise.py"))
 
 
+_RB = []
+
+
+def runbook_mod():
+    """O gerador de runbook do framework, carregado uma vez no mesmo processo (sem abrir um Python por chamada)."""
+    if not _RB:
+        import importlib.util
+        cam = runbook()
+        if not os.path.isfile(cam):
+            raise ErroUso(f"gerador de runbook ausente: {cam}")
+        sys.path.insert(0, os.path.dirname(cam))
+        spec = importlib.util.spec_from_file_location("runbook_analise_kit", cam)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _RB.append(mod)
+    return _RB[0]
+
+
+def runbook_conferir(xlsx):
+    rb = runbook_mod()
+    try:
+        return rb.conferir_wb(rb.pp._abrir(xlsx))
+    except Exception as e:  # xlsx ausente, ilegível ou corrompido: a conferência reprova
+        return [f"não abriu {xlsx}: {type(e).__name__}"]
+
+
 def v_sql_regerado(p, r):
     """Todo SQL do pacote é o regerado do manifesto do pacote: edição à mão depois do `gerar` reprova."""
     esperado = {k: v for k, v in arquivos_do_pacote(p.m, p.perfil).items() if k.endswith(".sql")}
@@ -1604,11 +1631,7 @@ def v_checklist_envio(p, r):
         return "FALHA", "checklist ilegível"
     if len(acoes) != len(PASSOS_ENVIO) or any(not a.startswith(e) for a, e in zip(acoes, PASSOS_ENVIO)):
         return "FALHA", "checklist sem os passos do kit, na ordem (autorização do dono antes do envio)"
-    rb = runbook()
-    if not os.path.isfile(rb):
-        return "FALHA", f"gerador de runbook ausente: {rb}"
-    q = subprocess.run([sys.executable, "-B", rb, "conferir", p.caminho("checklist-envio.xlsx")], capture_output=True)
-    if q.returncode != 0:
+    if runbook_conferir(p.caminho("checklist-envio.xlsx")):
         return "FALHA", "runbook_analise conferir reprovou o xlsx"
     return "PASSA", ""
 
