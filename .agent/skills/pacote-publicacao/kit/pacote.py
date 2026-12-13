@@ -78,8 +78,8 @@ def dentro(raiz, rel):
     return cam
 
 
-IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}$")
-PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]$")
+IDENT_SQL = re.compile(r"^[a-z][a-z0-9_]{0,127}\Z")  # \Z: "$" aceitaria "\n" no fim
+PROJETO = re.compile(r"^[a-z][a-z0-9-]{4,61}[a-z0-9]\Z")
 
 
 class ErroLexico(Exception):
@@ -1301,7 +1301,7 @@ def main(argv=None):
             res = verificar(a.pacote, perfil, a.gravar_et)
             res["perfil"] = cam
             print(json.dumps(res, ensure_ascii=False, indent=1))
-            return 1 if res["falhas"] or res["historicas"] else 0
+            return 1 if res["falhas"] or res["historicas"] or res["rastreio_tabelas"]["resultado"] == "FALHA" else 0
         if a.cmd == "hash":
             print(sha256_arquivo(a.arquivo))
             return 0
@@ -1626,34 +1626,44 @@ def v_sem_replica(p, r):
 IDENT = re.compile(r"^[\w-]+(\.[\w-]+){1,3}$")
 
 
-def v_origem_tabela_fisica(p, r):
-    c = p.ctx("prd")
+def tabelas_lidas(p, amb="prd"):
+    """Tabelas lidas pelos SQL do ambiente no pacote, tirados o destino gerado, o INFORMATION_SCHEMA e a região.
+    Devolve (lidas, erro); com erro, lidas é None."""
+    c = p.ctx(amb)
     destino = f"{c.proj}.{c.ds}"
-    origens = {f"{c.src}.{o['tabela']}" for o in p.m["origens"]}
     lidas = set()
     gerados_destino = {f"{destino}.{x}" for x in (c.view if "A" in c.formas else None, c.tab if "B" in c.formas else None, c.cnf) if x}
     proprios = {f"{destino}.INFORMATION_SCHEMA", f"{c.src}.INFORMATION_SCHEMA", f"{destino}.__TABLES__",
                 f"{c.proj}.region-{c.regiao}.INFORMATION_SCHEMA"}
-    for rel, txt in p.sqls("prd").items():
+    for rel, txt in p.sqls(amb).items():
         try:
             tk = lexico(txt)
         except ErroLexico as e:
-            return "FALHA", f"{rel}: {e}"
+            return None, f"{rel}: {e}"
         if any(x[0] == "id" and x[1].upper() in ("EXTERNAL_QUERY", "EXTERNAL_OBJECT_TRANSFORM") for x in tk) or \
                 any(a[0] == "id" and a[1].upper() == "LOAD" and b[0] == "id" and b[1].upper() == "DATA" for a, b in zip(tk, tk[1:])):
-            return "FALHA", f"leitura externa não suportada em {rel}"
+            return None, f"leitura externa não suportada em {rel}"
         try:
             refs, ruins = leituras(txt)
         except ErroLexico as e:
-            return "FALHA", f"{rel}: {e}"
+            return None, f"{rel}: {e}"
         if ruins:
-            return "FALHA", f"fonte não reconhecida em {rel}: {ruins[0]}"
+            return None, f"fonte não reconhecida em {rel}: {ruins[0]}"
         for x in refs:
             base = ".".join(x.split(".")[:3])
             if x in gerados_destino or any(x == q or x.startswith(q + ".") for q in proprios) \
                     or base in proprios or x.split(".")[:2] == [c.proj, f"region-{c.regiao}"]:
                 continue
             lidas.add(x)
+    return lidas, None
+
+
+def v_origem_tabela_fisica(p, r):
+    c = p.ctx("prd")
+    origens = {f"{c.src}.{o['tabela']}" for o in p.m["origens"]}
+    lidas, erro = tabelas_lidas(p)
+    if erro:
+        return "FALHA", erro
     fora = sorted(lidas - origens)
     if fora:
         return "FALHA", "leitura fora das origens declaradas: " + ", ".join(fora)
@@ -1817,9 +1827,14 @@ def v_rotulos(p, r):
     return "PASSA", ""
 
 
+def tem_texto(x):
+    """Texto de verdade: None, número ou lista não contam (str(None) seria "None")."""
+    return isinstance(x, str) and bool(x.strip())
+
+
 def v_orquestracao(p, r):
     o = p.m.get("orquestracao") or {}
-    falta = [k for k in ("dag_responsavel", "dag_local") if not str(o.get(k, "")).strip()]
+    falta = [k for k in ("dag_responsavel", "dag_local") if not tem_texto(o.get(k))]
     if falta:
         return "FALHA", "orquestração sem " + ", ".join(falta)
     ordem = o.get("ordem_sql") or []
@@ -1847,7 +1862,7 @@ def v_orquestracao(p, r):
     temp = {t.get("origem"): t for t in o.get("tempestividade", [])}
     for org in p.m["origens"]:
         t = temp.get(org["tabela"])
-        if not t or not str(t.get("cadencia", "")).strip() or not str(t.get("deteccao_fim", "")).strip():
+        if not t or not tem_texto(t.get("cadencia")) or not tem_texto(t.get("deteccao_fim")):
             return "FALHA", f"tempestividade sem cadência ou detecção de fim: {org['tabela']}"
     return "PASSA", ""
 
@@ -1856,12 +1871,12 @@ def v_frescor(p, r):
     f, pf = p.m.get("frescor") or {}, p.perfil["frescor"]
     if f.get("regime") not in pf["niveis"]:
         return "FALHA", "regime fora dos níveis do perfil"
-    cad = f.get("cadencia") or {}
-    if cad.get("classificacao") not in ("observada", "confirmada") or not str(cad.get("evidencia", "")).strip():
+    cad = f.get("cadencia") if isinstance(f.get("cadencia"), dict) else {}
+    if cad.get("classificacao") not in ("observada", "confirmada") or not tem_texto(cad.get("evidencia")):
         return "FALHA", "cadência sem classificação ou evidência"
-    if f["regime"] in pf.get("indesejaveis", []) and not str(f.get("justificativa", "")).strip():
+    if f["regime"] in pf.get("indesejaveis", []) and not tem_texto(f.get("justificativa")):
         return "FALHA", "nível indesejável sem justificativa"
-    if not str(f.get("alerta", "")).strip() or not str(f.get("preservacao", "")).strip():
+    if not tem_texto(f.get("alerta")) or not tem_texto(f.get("preservacao")):
         return "FALHA", "sem alerta ou preservação declarados"
     return "PASSA", ""
 
@@ -2361,6 +2376,189 @@ def avaliar_regra(p, r, conformidade=None):
     return {"id": r["id"], "nivel": r.get("nivel", ""), "resultado": res, "motivo": "; ".join(motivos)}
 
 
+# ---------------------------------------------------------------- rastreio de tabelas do GCP (regra do dono; D-19)
+
+VEREDITOS = ("VALIDADO", "COM RESSALVA", "NÃO VALIDADO")
+TIPOS_CANARIO = ("cobertura", "linha_a_linha")  # verificações do kit que comparam o objeto publicado com a origem
+
+
+def falta_documentar(o):
+    d = o.get("documentacao")
+    if not isinstance(d, dict):
+        return "sem documentacao"
+    falta = [k for k in ("o_que", "grao", "regra_leitura", "fonte", "uso") if not texto_real(d.get(k), 3)]
+    usados = d.get("campos_usados")
+    if not isinstance(usados, list) or not usados or not all(isinstance(x, str) and IDENT_SQL.match(x) for x in usados):
+        falta.append("campos_usados (lista de identificadores)")
+    chave = o.get("chave_natural")
+    if not isinstance(chave, list) or not chave or not all(isinstance(x, str) and IDENT_SQL.match(x) for x in chave):
+        falta.append("chave_natural (lista de identificadores)")
+    return ", ".join(falta)
+
+
+def falta_validar(p, o, nome):
+    """Forma e vínculo da validação. A evidência é um arquivo JSON de evidencias/ com o sha256 declarado e a lista
+    `rastreio`, com exatamente um registro da tabela (`tabela` = nome qualificado projeto.dataset.tabela) cujo veredito,
+    referência e data são os declarados, campo a campo e sem normalização; o conteúdo fica com o humano (regra 3)."""
+    v = o.get("validacao")
+    if not isinstance(v, dict):
+        return "sem validacao"
+    falta = []
+    if not texto_real(v.get("referencia"), 3):
+        falta.append("referencia")
+    if v.get("veredito") not in VEREDITOS:
+        falta.append("veredito (" + ", ".join(VEREDITOS) + ")")
+    elif v["veredito"] == "COM RESSALVA" and not texto_real(v.get("ressalva"), 3):
+        falta.append("ressalva")
+    if not data_valida(v.get("data")):
+        falta.append("data")
+    ev = v.get("evidencia")
+    if not isinstance(ev, dict):
+        return ", ".join(falta + ["evidencia {arquivo, sha256}"])
+    arq = ev.get("arquivo")
+    try:
+        ok = isinstance(arq, str) and arq.startswith("evidencias/") and arq.endswith(".json") and p.existe(rel_seguro(arq))
+    except ErroUso:
+        ok = False
+    if not ok:
+        return ", ".join(falta + ["evidencia.arquivo (JSON de evidencias/ dentro do pacote)"])
+    if ev.get("sha256") != sha256_arquivo(p.caminho(arq)):
+        return ", ".join(falta + ["evidencia.sha256 (diferente do arquivo)"])
+    try:
+        dados = json.loads(p.ler(arq))
+    except ValueError:
+        return ", ".join(falta + ["evidencia.arquivo (JSON inválido)"])
+    regs = dados.get("rastreio") if isinstance(dados, dict) else None
+    if not isinstance(regs, list):
+        return ", ".join(falta + ["evidencia sem a lista rastreio"])
+    meus = [x for x in regs if isinstance(x, dict) and x.get("tabela") == nome]
+    if len(meus) != 1:
+        return ", ".join(falta + [f"evidencia com {len(meus)} registros da tabela {nome} (tem de ser 1)"])
+    falta += [f"evidencia.{k} diferente do declarado" for k in ("veredito", "referencia", "data") if meus[0].get(k) != v.get(k)]
+    return ", ".join(falta)
+
+
+def falta_registrar(o):
+    g = o.get("registro")
+    if not isinstance(g, dict):
+        return "sem registro"
+    return ", ".join([k for k in ("onde",) if not texto_real(g.get(k), 3)] + ([] if data_valida(g.get("data")) else ["data"]))
+
+
+def falta_pipeline(p):
+    """A pipeline a ser agendada é o próprio pacote: orquestração e frescor pelos verificadores do kit, e, em cada forma,
+    uma verificação que bloqueia e compara o objeto com a origem (o canário)."""
+    falta = []
+    for nome, fn in (("orquestração", v_orquestracao), ("frescor", v_frescor)):
+        e, mot = fn(p, {})
+        if e != "PASSA":
+            falta.append(f"{nome}: {mot}")
+    cad = (p.m.get("frescor") or {}).get("cadencia")
+    if not (isinstance(cad, dict) and tem_texto(cad.get("valor"))):
+        falta.append("frescor: cadência sem valor")
+    vs = (p.m.get("conferencia") or {}).get("verificacoes") or []
+    for forma in p.ctx("prd").formas:
+        if not any(isinstance(v, dict) and v.get("modo") == "bloqueia" and v.get("tipo") in TIPOS_CANARIO
+                   and forma in (v.get("formas") or []) for v in vs):
+            falta.append(f"forma {forma}: sem verificação que bloqueia e compara com a origem ({', '.join(TIPOS_CANARIO)})")
+    return "; ".join(falta)
+
+
+def rastreio_tabelas(p):
+    """Rastreio de tabelas do GCP (regra do dono; D-19): toda tabela localizada (origens e auxiliares) documentada, validada
+    e registrada, e a pipeline a ser agendada produzida; o GAP (dono e próximo passo) explica o que falta e não dispensa
+    passo. Devolve o resultado (PASSA, GAP ou FALHA), a tabela de rastreio (uma linha por tabela) e os GAPS do pacote."""
+    m, erros, gaps = p.m, [], []
+    c = p.ctx("prd")
+    tabelas = [(f"{c.src}.{o['tabela']}", o) for o in m["origens"]]
+    aux = m.get("auxiliares", [])
+    if not isinstance(aux, list):
+        erros.append("auxiliares tem de ser uma lista")
+        aux = []
+    for a in aux:
+        partes = str(a.get("tabela", "")).split(".") if isinstance(a, dict) else []
+        if len(partes) != 3 or not PROJETO.match(partes[0]) or not IDENT_SQL.match(partes[1]) or not IDENT_SQL.match(partes[2]):
+            erros.append(f"auxiliar sem nome qualificado projeto.dataset.tabela: {json.dumps(a, ensure_ascii=False)[:120]}")
+            continue
+        tabelas.append((a["tabela"], a))
+    nomes = [x for x, _o in tabelas]
+    if len(set(nomes)) != len(nomes):
+        erros.append("tabela repetida entre origens e auxiliares")
+    curtos = {o["tabela"]: f"{c.src}.{o['tabela']}" for o in m["origens"]}
+    ambs = [x for x in ("prd", "dev") if x in m["ambientes"]]
+    vistos = set().union(*(set(p.sqls(x)) for x in ambs))
+    sem_amb = sorted(set(p.sqls()) - vistos)
+    if sem_amb:
+        erros.append("SQL sem ambiente reconhecido (sufixo .prd.sql ou .dev.sql, em minúsculas, de ambiente declarado): "
+                     "o rastreio não confere o que ele lê: " + ", ".join(sem_amb))
+    for amb in ambs:
+        lidas, erro = tabelas_lidas(p, amb)
+        if erro:
+            erros.append(f"{amb}: {erro}")
+            continue
+        src = p.ctx(amb).src
+        fora = sorted(lidas - {f"{src}.{o['tabela']}" for o in m["origens"]} - set(nomes))
+        if fora:
+            erros.append(f"tabela lida pelos SQL de {amb} fora das origens e auxiliares: " + ", ".join(fora))
+    fora = sorted({str(x.get("origem")) for x in m.get("medicoes", []) if x.get("origem") not in curtos})
+    if fora:
+        erros.append("medição de tabela fora das origens: " + ", ".join(fora))
+    dec = m.get("rastreio")
+    if not (isinstance(dec, dict) and dec.get("completo") is True and texto_real(dec.get("quem"), 3)
+            and data_valida(dec.get("data"))):
+        erros.append("rastreio sem a declaração de completude {completo: true, quem, data}: toda tabela localizada no "
+                     "trabalho está em origens ou auxiliares")
+    lac = m.get("lacunas", [])
+    if not isinstance(lac, list):
+        erros.append("lacunas tem de ser uma lista")
+        lac = []
+    validos = set(curtos) | set(nomes) | {"pacote"}
+    for g in lac:
+        if not (isinstance(g, dict) and isinstance(g.get("origem"), str) and g["origem"] in validos
+                and all(texto_real(g.get(k), 3) for k in ("o_que", "dono", "proximo_passo"))):
+            erros.append("GAP malformado (origem, auxiliar ou 'pacote'; o_que, dono e proximo_passo): "
+                         + json.dumps(g, ensure_ascii=False)[:160])
+            continue
+        gaps.append(dict(g, origem=curtos.get(g["origem"], g["origem"])))
+    pipe = falta_pipeline(p)
+    if pipe:
+        erros.append("pipeline a ser agendada incompleta: " + pipe)
+        objeto = "NÃO (" + pipe + ")"
+    else:
+        objs = ([c.view] if "A" in c.formas else []) + ([c.tab] if "B" in c.formas else []) + [c.cnf]
+        o = m["orquestracao"]
+        objeto = f"{', '.join(objs)} em {c.proj}.{c.ds}; agendamento: {o['dag_responsavel']}, {o['dag_local']}"
+    linhas = []
+    for x, o in tabelas:
+        f_doc, f_val, f_reg = falta_documentar(o), falta_validar(p, o, x), falta_registrar(o)
+        v = o.get("validacao") if isinstance(o.get("validacao"), dict) else {}
+        meus = [g for g in gaps if g["origem"] == x]
+        for passo, motivo in (("documentar", f_doc), ("validar", f_val), ("registrar", f_reg)):
+            if motivo:
+                erros.append(f"{x}: {passo} incompleto ({motivo})")
+        if not f_val and v.get("veredito") == "NÃO VALIDADO" and not meus:
+            erros.append(f"{x}: NÃO VALIDADO sem GAP da tabela (o que falta, dono e próximo passo)")
+        linhas.append({
+            "tabela": x,
+            "documentado": "NÃO (" + f_doc + ")" if f_doc else "manifesto.json do pacote",
+            "validado": "NÃO (" + f_val + ")" if f_val else v["veredito"] + (f": {v['ressalva']}" if v.get("ressalva") else ""),
+            "registrado": "NÃO (" + f_reg + ")" if f_reg else o["registro"]["onde"],
+            "pipeline": objeto,
+            "gaps": [f"{g['o_que']} (dono: {g['dono']}; próximo passo: {g['proximo_passo']})" for g in meus]})
+    res = "FALHA" if erros else ("GAP" if gaps else "PASSA")
+    return {"resultado": res, "motivo": "; ".join(erros), "linhas": linhas,
+            "gaps_pacote": [f"{g['o_que']} (dono: {g['dono']}; próximo passo: {g['proximo_passo']})"
+                            for g in gaps if g["origem"] == "pacote"]}
+
+
+def avaliar_tabelas(p):
+    try:
+        return rastreio_tabelas(p)
+    except Exception as ex:  # entrada malformada nunca vira PASSA nem derruba o comando
+        return {"resultado": "FALHA", "motivo": f"entrada incompleta ou malformada ({type(ex).__name__}: {ex})",
+                "linhas": [], "gaps_pacote": []}
+
+
 def conferir_perfil_em_uso(m, perfil):
     """Se o manifesto registra o perfil (gravado pelo `iniciar`), o perfil lido tem de ser o mesmo slug e a mesma versão."""
     reg = m.get("perfil")
@@ -2398,6 +2596,7 @@ def verificar(pacote, perfil, gravar_et=False):
         res[r["id"]] = avaliar_regra(p, r, conf)
     lista = [res[r["id"]] for r in perfil["regras"]]
     return {"perfil_versao": perfil["versao"], "perfil_sha256": hash_perfil(perfil), "regras": lista,
+            "rastreio_tabelas": avaliar_tabelas(p),
             "falhas": sorted(x["id"] for x in lista if x["resultado"] == "FALHA"),
             "pendentes_publicador": sorted(x["id"] for x in lista if x["resultado"] == "PENDENTE_PUBLICADOR"),
             "desvios": sorted(x["id"] for x in lista if x["resultado"] == "PASSA_COM_DESVIO"),
@@ -2407,7 +2606,7 @@ def verificar(pacote, perfil, gravar_et=False):
 # ---------------------------------------------------------------- iniciar (entrada da skill)
 
 FASES_SKILL = ["(a) resolver a empresa e o perfil do publicador", "(b) critérios do publicador antes do desenho",
-               "(c) produto, grão, regra e consumo", "(d) medir as origens", "(e) manifesto e gerar",
+               "(c) produto, grão, regra e consumo", "(d) medir as origens; documentar, validar e registrar as origens e as auxiliares", "(e) manifesto e gerar",
                "(f) carga, conferência e sabotagens no desenvolvimento", "(g) e-mail curto com código e verificar",
                "(h) checklist de envio; envio só com frase literal do dono"]
 

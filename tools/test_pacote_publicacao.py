@@ -10,6 +10,9 @@ Só dado fictício (tools/fixtures/pacote_publicacao). Prova, por execução:
   A4  o perfil vem da biblioteca pelo `iniciar`; dois perfis dão vereditos distintos; perfil trocado, inválido ou sem o
       piso dá rc 2; a skill e o kit não mudam; a SKILL.md manda usar a entrada certa.
   A5  a checklist de envio sai em xlsx conferido; sem o passo de autorização, reprova.
+  A6  rastreio de tabelas (D-19, D-20): cada passo ausente reprova, também com GAP; NÃO VALIDADO exige GAP da tabela; GAP
+      não bloqueia; alcance (origens, auxiliares, SQL de prd e dev, SQL sem ambiente, medições, declaração); evidência por
+      registro estruturado; pipeline sem campo nulo e com canário por forma; cada caso confere o motivo.
 Uso: python tools/test_pacote_publicacao.py   (exit 0 PASS; 1 FAIL)
 """
 import copy
@@ -107,6 +110,11 @@ def preencher_hash(out):
         for p in s.get("provas", []):
             if not p.get("historica"):
                 p["sha256"] = h(out, p["script"])
+    for o in m.get("origens", []) + [a for a in m.get("auxiliares", []) if isinstance(a, dict)]:
+        ev = (o.get("validacao") or {}).get("evidencia") if isinstance(o.get("validacao"), dict) else None
+        if isinstance(ev, dict) and ev.get("sha256") == "" and isinstance(ev.get("arquivo"), str) \
+                and os.path.isfile(os.path.join(out, *ev["arquivo"].split("/"))):
+            ev["sha256"] = h(out, ev["arquivo"])
     jgravar(cam, m)
 
 
@@ -1077,6 +1085,270 @@ confere(sorted(n for k, n in decl.items() if k not in usadas) == ["a", "c"],
 _sql = "WITH b AS (SELECT *, SUM(valor) OVER (PARTITION BY loja) AS t FROM `p.d.t`) SELECT e.loja, e.t FROM b AS e"
 confere(not kit.transformacao_no_resultado(_sql, kit.analise_fontes(_sql)[4]),
         "Q17-01 falso positivo declarado (D-17): janela em CTE lida só como coluna não conta")
+
+# ------------------------------------------------------------------ A6: rastreio de tabelas do GCP (D-19, D-20)
+def rastreio(res):
+    return res["rastreio_tabelas"]
+
+
+PEDIDO_Q = "exemplo-hub-prd.trusted_vendas.pedido"
+AUX_Q = "exemplo-hub-prd.ref_vendas.relatorio_dia"
+rl = rastreio(res)
+confere(rl["resultado"] == "PASSA" and len(rl["linhas"]) == 2 and rl["gaps_pacote"] == []
+        and all(set(x) == {"tabela", "documentado", "validado", "registrado", "pipeline", "gaps"} for x in rl["linhas"])
+        and [x["tabela"] for x in rl["linhas"]] == [PEDIDO_Q, AUX_Q]
+        and all(x["validado"] == "VALIDADO" and not x["pipeline"].startswith("NÃO") for x in rl["linhas"]),
+        "A6 pacote limpo: rastreio PASSA, uma linha por tabela (origem e auxiliar) com as seis colunas", rl)
+
+
+def org(m):
+    return m["origens"][0]
+
+
+def aux(m):
+    return m["auxiliares"][0]
+
+
+GAP_PEDIDO = {"origem": "pedido", "o_que": "referencia oficial ainda sem acesso", "dono": "area de exemplo",
+              "proximo_passo": "pedir acesso ao relatorio de exemplo"}
+
+
+def junta(*muts):
+    def f(m):
+        for x in muts:
+            x(m)
+    return f
+
+
+def com_gap(*muts, gap=GAP_PEDIDO):
+    return junta(*muts, lambda m: m.update(lacunas=[dict(gap)]))
+
+
+def tira(chave, alvo=org):
+    return lambda m: alvo(m).pop(chave)
+
+
+def campo(bloco, chave, valor, alvo=org):
+    return lambda m: alvo(m)[bloco].update({chave: valor})
+
+
+def sem_campo(bloco, chave, alvo=org):
+    return lambda m: alvo(m)[bloco].pop(chave)
+
+
+def ev(chave, valor, alvo=org):
+    return lambda m: alvo(m)["validacao"]["evidencia"].update({chave: valor})
+
+
+def evid(fn, arquivo="execucao.json"):
+    """Mutação do arquivo de evidência no pacote gerado (antes do hash, que o ensaio preenche)."""
+    def f(out):
+        c = os.path.join(out, "evidencias", arquivo)
+        d = json.loads(ler(c)) if os.path.isfile(c) else {}
+        fn(d)
+        gravar(c, json.dumps(d, ensure_ascii=False, indent=1) + "\n")
+    return f
+
+
+def reg(d, tabela=PEDIDO_Q):
+    return next(x for x in d["rastreio"] if x["tabela"] == tabela)
+
+
+def veredito(v, ressalva=None, alvo_q=PEDIDO_Q, alvo=org):
+    """Veredito declarado e o mesmo no registro da evidência: só a condição sob teste muda."""
+    def mm(m):
+        alvo(m)["validacao"]["veredito"] = v
+        if ressalva:
+            alvo(m)["validacao"]["ressalva"] = ressalva
+    return mm, evid(lambda d: reg(d, alvo_q).update(veredito=v))
+
+
+def sem_canario_b(m):
+    """Forma B sem verificação que compara com a origem: as de cobertura e linha a linha passam a ser só da forma A."""
+    tirar = [v["codigo"] for v in m["conferencia"]["verificacoes"] if v["tipo"] in ("cobertura", "linha_a_linha")]
+    for v in m["conferencia"]["verificacoes"]:
+        if v["codigo"] in tirar:
+            v["formas"] = ["A"]
+    m["conferencia"]["contrato"]["B"] = [x for x in m["conferencia"]["contrato"]["B"] if x not in tirar]
+
+
+def segunda_origem(completa):
+    def f(m):
+        o = copy.deepcopy(org(m))
+        o["tabela"] = "cliente"
+        if not completa:
+            o.pop("registro")
+        m["origens"].append(o)
+        m["medicoes"].append(dict(m["medicoes"][0], origem="cliente"))
+        m["orquestracao"]["tempestividade"].append(dict(m["orquestracao"]["tempestividade"][0], origem="cliente"))
+        m["regra_sql"] = "SELECT\n  {colunas}\nFROM `{origem}.pedido` AS e\nJOIN `{origem}.cliente` AS k ON k.loja = e.loja"
+    return f
+
+
+def sql_extra(rel, texto):
+    def f(out):
+        gravar(os.path.join(out, *rel.split("/")), texto)
+    return f
+
+
+def le_outra_no_dev(out):
+    for raiz, _d, fs in os.walk(out):
+        for f in fs:
+            if f.endswith(".dev.sql"):
+                c = os.path.join(raiz, f)
+                gravar(c, ler(c).replace(".pedido`", ".outra`"))
+
+
+# (nome, mutação do manifesto, mutação do gerado, esperado, trecho obrigatório no motivo)
+casos = []
+for alvo, nome_alvo, q in ((org, "origem", "pedido"), (aux, "auxiliar", AUX_Q)):
+    for bloco, passo in (("documentacao", "documentar"), ("validacao", "validar"), ("registro", "registrar")):
+        casos.append((f"{nome_alvo} sem {bloco}", tira(bloco, alvo), None, "FALHA", f"{passo} incompleto"))
+        casos.append((f"{nome_alvo} sem {bloco}, com GAP", com_gap(tira(bloco, alvo), gap=dict(GAP_PEDIDO, origem=q)), None,
+                      "FALHA", f"{passo} incompleto"))
+        casos.append((f"{nome_alvo} com {bloco} em texto", lambda m, a=alvo, b=bloco: a(m).update({b: "ver planilha"}), None,
+                      "FALHA", f"{passo} incompleto"))
+    for chave in ("o_que", "grao", "regra_leitura", "fonte", "uso"):
+        for rotulo, mut in (("vazio", campo("documentacao", chave, " ", alvo)), ("ausente", sem_campo("documentacao", chave, alvo)),
+                            ("nulo", campo("documentacao", chave, None, alvo))):
+            casos.append((f"{nome_alvo} documentação com {chave} {rotulo}", mut, None, "FALHA", "documentar incompleto"))
+    for rotulo, valor in (("vazios", []), ("fora do padrão", ["Valor Total"]), ("em texto", "dia"), ("nulos", None)):
+        casos.append((f"{nome_alvo} campos usados {rotulo}", campo("documentacao", "campos_usados", valor, alvo), None, "FALHA",
+                      "campos_usados"))
+    for rotulo, valor in (("vazia", ""), ("nula", None)):
+        casos.append((f"{nome_alvo} referência {rotulo}", campo("validacao", "referencia", valor, alvo), None, "FALHA", "referencia"))
+    for rotulo, valor in (("inválida", "31/02/2026"), ("nula", None)):
+        casos.append((f"{nome_alvo} data da validação {rotulo}", campo("validacao", "data", valor, alvo), None, "FALHA", "validar incompleto"))
+    for rotulo, mut in (("onde vazio", campo("registro", "onde", "", alvo)), ("onde nulo", campo("registro", "onde", None, alvo)),
+                        ("data inválida", campo("registro", "data", "2026-12-10", alvo))):
+        casos.append((f"{nome_alvo} registro com {rotulo}", mut, None, "FALHA", "registrar incompleto"))
+casos += [
+    ("origem com chave natural vazia", lambda m: org(m).update(chave_natural=[]), None, "FALHA", "chave_natural"),
+    ("auxiliar sem chave natural", lambda m: aux(m).update(chave_natural=[]), None, "FALHA", "chave_natural"),
+    ("auxiliar com chave natural fora do padrão", lambda m: aux(m).update(chave_natural=["Dia X"]), None, "FALHA", "chave_natural"),
+    ("auxiliar com nome sem projeto", lambda m: aux(m).update(tabela="ref_vendas.relatorio_dia"), None, "FALHA", "auxiliar sem nome qualificado"),
+    ("auxiliar repetindo a origem", lambda m: aux(m).update(tabela=PEDIDO_Q), None, "FALHA", "repetida"),
+    ("auxiliares que não é lista", lambda m: m.update(auxiliares={"tabela": AUX_Q}), None, "FALHA", "auxiliares tem de ser"),
+    # evidência estruturada (D-20)
+    ("evidência em texto solto", campo("validacao", "evidencia", "evidencias/execucao.json"), None, "FALHA", "evidencia {arquivo"),
+    ("evidência ausente", ev("arquivo", "evidencias/nao_existe.json"), None, "FALHA", "evidencia.arquivo"),
+    ("evidência fora de evidencias/", ev("arquivo", "README.md"), None, "FALHA", "evidencia.arquivo"),
+    ("evidência que sobe de pasta", ev("arquivo", "evidencias/../README.md"), None, "FALHA", "evidencia.arquivo"),
+    ("evidência em caminho absoluto", ev("arquivo", "C:/fora.json"), None, "FALHA", "evidencia.arquivo"),
+    ("evidência que não é JSON pelo nome", ev("arquivo", "evidencias/nota.txt"), sql_extra("evidencias/nota.txt", "VALIDADO"),
+     "FALHA", "evidencia.arquivo"),
+    ("evidência JSON inválido", ev("arquivo", "evidencias/ruim.json"), sql_extra("evidencias/ruim.json", "{nao e json"),
+     "FALHA", "JSON inválido"),
+    ("evidência sem a lista rastreio", None, evid(lambda d: d.pop("rastreio")), "FALHA", "sem a lista rastreio"),
+    ("evidência sem registro da tabela", None, evid(lambda d: d.update(rastreio=[x for x in d["rastreio"] if x["tabela"] != PEDIDO_Q])),
+     "FALHA", "0 registros"),
+    ("evidência com dois registros da tabela", None, evid(lambda d: d["rastreio"].append(dict(reg(d), veredito="NÃO VALIDADO"))),
+     "FALHA", "2 registros"),
+    ("evidência que diz NÃO VALIDADO para VALIDADO declarado", None, evid(lambda d: reg(d).update(veredito="NÃO VALIDADO")),
+     "FALHA", "evidencia.veredito"),
+    ("evidência com outra referência", None, evid(lambda d: reg(d).update(referencia="outro relatorio")), "FALHA", "evidencia.referencia"),
+    ("evidência com outra data", None, evid(lambda d: reg(d).update(data="11/12/2026")), "FALHA", "evidencia.data"),
+    ("evidência só pelo nome curto", None, evid(lambda d: reg(d).update(tabela="pedido")), "FALHA", "0 registros"),
+    ("auxiliar homônima de outro projeto usa a prova da origem",
+     junta(lambda m: aux(m).update(tabela="outro-hub-prd.trusted_vendas.pedido"),
+           lambda m: aux(m)["validacao"].update(referencia="relatorio de vendas de exemplo")),
+     None, "FALHA", "outro-hub-prd.trusted_vendas.pedido: validar incompleto"),
+    ("veredito fora do conjunto", campo("validacao", "veredito", "OK"), evid(lambda d: reg(d).update(veredito="OK")), "FALHA", "veredito ("),
+    ("COM RESSALVA sem ressalva", *veredito("COM RESSALVA"), "FALHA", "ressalva"),
+    ("COM RESSALVA com ressalva", *veredito("COM RESSALVA", ressalva="centavos de arredondamento"), "PASSA", ""),
+    ("NÃO VALIDADO sem GAP", *veredito("NÃO VALIDADO"), "FALHA", "NÃO VALIDADO sem GAP"),
+    ("NÃO VALIDADO com GAP só do pacote", com_gap(veredito("NÃO VALIDADO")[0], gap=dict(GAP_PEDIDO, origem="pacote")),
+     veredito("NÃO VALIDADO")[1], "FALHA", "NÃO VALIDADO sem GAP"),
+    ("NÃO VALIDADO com GAP da outra tabela", com_gap(veredito("NÃO VALIDADO")[0], gap=dict(GAP_PEDIDO, origem=AUX_Q)),
+     veredito("NÃO VALIDADO")[1], "FALHA", "NÃO VALIDADO sem GAP"),
+    ("NÃO VALIDADO com GAP da tabela", com_gap(veredito("NÃO VALIDADO")[0]), veredito("NÃO VALIDADO")[1], "GAP", ""),
+    # GAP
+    ("lacunas que não é lista", lambda m: m.update(lacunas={"origem": "pedido"}), None, "FALHA", "lacunas tem de ser"),
+    ("GAP sem o que falta", com_gap(gap=dict(GAP_PEDIDO, o_que="")), None, "FALHA", "GAP malformado"),
+    ("GAP sem dono", com_gap(gap=dict(GAP_PEDIDO, dono=None)), None, "FALHA", "GAP malformado"),
+    ("GAP sem próximo passo", com_gap(gap=dict(GAP_PEDIDO, proximo_passo=" ")), None, "FALHA", "GAP malformado"),
+    ("GAP de origem não declarada", com_gap(gap=dict(GAP_PEDIDO, origem="cliente")), None, "FALHA", "GAP malformado"),
+    ("GAP de origem nula", com_gap(gap=dict(GAP_PEDIDO, origem=None)), None, "FALHA", "GAP malformado"),
+    ("GAP da origem válido", com_gap(), None, "GAP", ""),
+    ("GAP da origem pelo nome qualificado válido", com_gap(gap=dict(GAP_PEDIDO, origem=PEDIDO_Q)), None, "GAP", ""),
+    ("GAP do pacote válido", com_gap(gap=dict(GAP_PEDIDO, origem="pacote")), None, "GAP", ""),
+    ("GAP da auxiliar válido", com_gap(gap=dict(GAP_PEDIDO, origem=AUX_Q)), None, "GAP", ""),
+    # alcance
+    ("sem a declaração de completude", lambda m: m.pop("rastreio"), None, "FALHA", "declaração de completude"),
+    ("declaração de completude falsa", lambda m: m["rastreio"].update(completo=False), None, "FALHA", "declaração de completude"),
+    ("declaração de completude em texto", lambda m: m["rastreio"].update(completo="true"), None, "FALHA", "declaração de completude"),
+    ("declaração de completude sem quem", lambda m: m["rastreio"].update(quem=""), None, "FALHA", "declaração de completude"),
+    ("declaração de completude com data inválida", lambda m: m["rastreio"].update(data="32/12/2026"), None, "FALHA",
+     "declaração de completude"),
+    ("medição de tabela fora das origens", lambda m: m["medicoes"].append(dict(m["medicoes"][0], origem="cliente")), None, "FALHA",
+     "medição de tabela fora"),
+    ("tabela lida fora das origens", regra("SELECT\n  {colunas}\nFROM `{origem}.pedido` AS e\n"
+                                           "JOIN `{origem}.cliente` AS k ON k.loja = e.loja"), None, "FALHA", "fora das origens"),
+    ("tabela lida só nos SQL de desenvolvimento", None, le_outra_no_dev, "FALHA", "SQL de dev fora"),
+    ("SQL sem sufixo de ambiente", None, sql_extra("sql/dev/analise.sql", "SELECT 1 FROM `exemplo-hub-prd.trusted_vendas.outra`;\n"),
+     "FALHA", "SQL sem ambiente"),
+    ("SQL com sufixo em maiúsculas", None, sql_extra("sql/prd/99_extra.PRD.SQL", "SELECT 1 FROM `exemplo-hub-prd.trusted_vendas.outra`;\n"),
+     "FALHA", "SQL sem ambiente"),
+    ("segunda origem lida e completa", segunda_origem(True),
+     evid(lambda d: d["rastreio"].append(dict(reg(d), tabela="exemplo-hub-prd.trusted_vendas.cliente"))), "PASSA", ""),
+    ("segunda origem lida sem registro", segunda_origem(False),
+     evid(lambda d: d["rastreio"].append(dict(reg(d), tabela="exemplo-hub-prd.trusted_vendas.cliente"))), "FALHA",
+     "trusted_vendas.cliente: registrar incompleto"),
+    # pipeline
+    ("pipeline sem responsável", lambda m: m["orquestracao"].update(dag_responsavel=""), None, "FALHA", "pipeline"),
+    ("pipeline com responsável nulo", lambda m: m["orquestracao"].update(dag_responsavel=None), None, "FALHA", "pipeline"),
+    ("pipeline com local nulo", lambda m: m["orquestracao"].update(dag_local=None), None, "FALHA", "pipeline"),
+    ("pipeline com a ordem só do dataset", lambda m: m["orquestracao"].update(ordem_sql=m["orquestracao"]["ordem_sql"][1:2]),
+     None, "FALHA", "pipeline"),
+    ("pipeline sem tempestividade da origem", lambda m: m["orquestracao"].update(tempestividade=[]), None, "FALHA", "pipeline"),
+    ("pipeline com cadência da origem nula", lambda m: m["orquestracao"]["tempestividade"][0].update(cadencia=None), None, "FALHA",
+     "pipeline"),
+    ("pipeline sem cadência", lambda m: m["frescor"].update(cadencia={}), None, "FALHA", "pipeline"),
+    ("pipeline com detecção de fim nula", lambda m: m["orquestracao"]["tempestividade"][0].update(deteccao_fim=None), None, "FALHA",
+     "pipeline"),
+    ("pipeline com evidência da cadência nula", lambda m: m["frescor"]["cadencia"].update(evidencia=None), None, "FALHA", "pipeline"),
+    ("pipeline com cadência numérica", lambda m: m["frescor"].update(cadencia=1), None, "FALHA", "pipeline"),
+    ("auxiliar com quebra de linha no nome", lambda m: aux(m).update(tabela=AUX_Q + "\n"), None, "FALHA", "auxiliar sem nome qualificado"),
+    ("campo usado com quebra de linha no fim", campo("documentacao", "campos_usados", ["dia\n"]), None, "FALHA", "campos_usados"),
+    ("chave natural da auxiliar com quebra de linha no fim", lambda m: aux(m).update(chave_natural=["dia\n"]), None, "FALHA",
+     "chave_natural"),
+    ("pipeline com valor da cadência nulo", lambda m: m["frescor"]["cadencia"].update(valor=None), None, "FALHA", "cadência sem valor"),
+    ("pipeline sem alerta", lambda m: m["frescor"].update(alerta=""), None, "FALHA", "pipeline"),
+    ("pipeline com alerta nulo", lambda m: m["frescor"].update(alerta=None), None, "FALHA", "pipeline"),
+    ("pipeline com preservação nula", lambda m: m["frescor"].update(preservacao=None), None, "FALHA", "pipeline"),
+    ("pipeline sem alerta, com GAP do pacote", com_gap(lambda m: m["frescor"].update(alerta=""), gap=dict(GAP_PEDIDO, origem="pacote")),
+     None, "FALHA", "pipeline"),
+    ("pipeline sem verificação que bloqueia", tudo_informa, None, "FALHA", "pipeline"),
+    ("forma B sem canário de dados", sem_canario_b, None, "FALHA", "forma B"),
+]
+for nome, mut, mut_g, esperado, trecho in casos:
+    try:
+        r, _o = ensaio(mut_m=mut, mut_gerado=mut_g)
+        obtido, motivo = rastreio(r)["resultado"], rastreio(r)["motivo"]
+    except kit.ErroUso as e:
+        obtido, motivo = f"ErroUso: {e}", ""
+    confere(obtido == esperado and trecho in motivo, f"A6 {nome} -> {esperado}" + (f" ({trecho})" if trecho else ""),
+            (obtido, motivo[:400]))
+
+r, _o = ensaio(mut_m_depois=lambda m: org(m)["validacao"]["evidencia"].update(sha256="0" * 64))
+confere(rastreio(r)["resultado"] == "FALHA" and "evidencia.sha256" in rastreio(r)["motivo"],
+        "A6 sha256 da evidência diferente do arquivo -> FALHA", rastreio(r)["motivo"][:300])
+mm, mg = veredito("NÃO VALIDADO")
+r, out_gap = ensaio(mut_m=com_gap(mm), mut_gerado=mg)
+ln = rastreio(r)["linhas"][0]
+confere(falhas(r) == [] and rastreio(r)["resultado"] == "GAP" and ln["validado"] == "NÃO VALIDADO" and len(ln["gaps"]) == 1
+        and rc_cli("verificar", out_gap, "--perfil", PERFIL_ARQ) == 0,
+        "A6 NÃO VALIDADO com GAP da tabela não bloqueia: rc 0 e o GAP sai na linha", (falhas(r), rastreio(r)["motivo"][:300], ln))
+r, _o = ensaio(mut_m=com_gap(gap=dict(GAP_PEDIDO, origem="pacote")))
+confere(len(rastreio(r)["gaps_pacote"]) == 1 and all(x["gaps"] == [] for x in rastreio(r)["linhas"]),
+        "A6 GAP do pacote sai à parte, fora das linhas", rastreio(r))
+r, out_sem_reg = ensaio(mut_m=tira("registro"))
+confere(falhas(r) == [] and rastreio(r)["resultado"] == "FALHA" and rc_cli("verificar", out_sem_reg, "--perfil", PERFIL_ARQ) == 1,
+        "A6 FALHA só no rastreio de tabelas dá rc 1", (falhas(r), rastreio(r)["resultado"]))
+confere(re.search(r"\n\| \(d\) \|[^\n]*Rastrear cada tabela localizada[^\n]*regra 7", SK) is not None
+        and re.search(r"\n7\. Rastreio de tabelas do GCP[\s\S]*?GAP[\s\S]*?não\s+dispensa nenhum passo[\s\S]*?rc 1", SK) is not None
+        and re.search(r"## Saída ao dono[\s\S]*tabela de rastreio[\s\S]*rastreio_tabelas\.linhas[\s\S]*PR ou handoff", SK) is not None,
+        "A6 SKILL.md: fase (d) com o rastreio, regra 7 (GAP não dispensa passo; FALHA dá rc 1) e a tabela no PR ou handoff")
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")

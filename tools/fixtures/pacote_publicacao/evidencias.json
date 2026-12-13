@@ -109,5 +109,19 @@
  "g_6": {
   "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
   "tabela_intacta": true
- }
+ },
+ "rastreio": [
+  {
+   "tabela": "exemplo-hub-prd.trusted_vendas.pedido",
+   "veredito": "VALIDADO",
+   "referencia": "relatorio de vendas de exemplo",
+   "data": "10/12/2026"
+  },
+  {
+   "tabela": "exemplo-hub-prd.ref_vendas.relatorio_dia",
+   "veredito": "VALIDADO",
+   "referencia": "extrato de exemplo",
+   "data": "10/12/2026"
+  }
+ ]
 }
