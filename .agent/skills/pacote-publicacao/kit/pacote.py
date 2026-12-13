@@ -224,7 +224,8 @@ def leituras(sql):
                     vistos |= f["apelidos"]
                     if f.get("fonte"):
                         break
-                if nome.count(".") == 1 and nome.split(".")[0].lower() in vistos:
+                crase_inteira = any(tp == "crase" and "." in vv for tp, vv in toks[i:j])  # `a.b` entre crases é tabela
+                if nome.count(".") == 1 and not crase_inteira and nome.split(".")[0].lower() in vistos:
                     pass  # caminho de coluna de uma fonte já declarada no escopo (ex.: p.itens), não tabela
                 elif "." in nome:
                     refs.add(nome)
@@ -248,6 +249,8 @@ def leituras(sql):
                 ruins.append("FROM sem SELECT no escopo (consulta não suportada pelo kit)")
         elif tipo == "id" and V in FIM_DE_FROM:
             topo["from"] = False
+            if V in ("UNION", "EXCEPT", "INTERSECT"):
+                topo["apelidos"] = set()  # o ramo seguinte de uma consulta composta não vê os apelidos do anterior
         elif topo["from"] and ((tipo == "id" and V == "JOIN") or (tipo, v) == ("op", ",")):
             esperando = True
         i += 1

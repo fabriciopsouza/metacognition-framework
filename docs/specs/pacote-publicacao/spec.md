@@ -38,7 +38,8 @@ branca, com teste. r9 Codex REPROVADO (4 altos: tabela alheia no próprio datase
 depois de ponto, gravação por hard link), corrigidos com teste. r10 Sonnet REPROVADO (2 altos: `delete` sem ponto e
 literal `1.` antes de FROM), corrigidos com teste por classe (palavras não reservadas e literais antes de FROM e JOIN). r11 Codex REPROVADO (1 alto: CTE
 global; 2 médios), corrigidos com teste: CTE por escopo. r12 Sonnet REPROVADO (1 médio: CTE valia no próprio corpo), corrigido: CTE só
-depois do corpo e só na lista WITH; tabela temporária só depois do ';'; CTE recursiva não suportada (declarado). r13 Codex.
+depois do corpo e só na lista WITH; tabela temporária só depois do ';'; CTE recursiva não suportada (declarado). r13 Codex REPROVADO (2 altos de visibilidade de apelido, 1 médio de teste),
+corrigidos com teste: crase com ponto é tabela; operador de conjunto encerra os apelidos do ramo. r14 Sonnet.
 
 ## 1. Objetivo
 

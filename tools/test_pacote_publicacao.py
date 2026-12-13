@@ -992,6 +992,20 @@ for nome, sql, esperado in (
 refs_t, ruins_t = kit.leituras("CREATE TEMP TABLE resultado AS WITH regra AS (SELECT * FROM resultado) SELECT 1 FROM regra; SELECT * FROM resultado")
 confere(ruins_t == ["resultado"], "Q12-03 tabela temporária usada antes de criada não é conhecida", (refs_t, ruins_t))
 
+# rodada 13 do momento 3: visibilidade de apelidos
+for nome, sql, esperado in (
+        ("Q13-01 tabela de duas partes entre crases não é caminho do apelido", "SELECT\n  {colunas}\n" + ORIG + " CROSS JOIN `e.oculta` WHERE e.loja <> 'x'", ["P03"]),
+        ("Q13-02 apelido do ramo esquerdo não vale no ramo direito entre parênteses",
+         "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM `{origem}.pedido` AS x UNION ALL (SELECT 1 FROM x.oculta))", ["P03"]),
+        ("Q13-03 janela nomeada não vira CTE (leitura depois da janela)",
+         "SELECT\n  {colunas}\n" + ORIG + " WHERE EXISTS (SELECT 1 FROM `{origem}.pedido` AS x WINDOW w2 AS (ORDER BY x.dia) UNION ALL SELECT 1 FROM w2)", ["P03"])):
+    try:
+        r, _ = ensaio(mut_m=regra(sql))
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"{nome} -> {esperado}", obtido)
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)
