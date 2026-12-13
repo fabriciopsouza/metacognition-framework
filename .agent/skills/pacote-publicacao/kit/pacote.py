@@ -36,7 +36,7 @@ class ErroUso(Exception):
 
 def ler_json(caminho, oque):
     try:
-        with open(caminho, encoding="utf-8") as fh:
+        with open(caminho, encoding="utf-8-sig") as fh:
             dado = json.load(fh)
     except (OSError, ValueError) as e:
         raise ErroUso(f"{oque} ilegível ({caminho}): {e}")
@@ -652,7 +652,15 @@ def gerar(manifesto, saida, perfil):
     try:
         validar_identificadores(m)
         for rel in m.get("documentos", {}):
-            rel_seguro(rel)
+            if not rel_seguro(rel).lower().endswith(".md"):
+                raise ErroUso(f"documento tem de ser .md: {rel}")
+        for v in m["conferencia"]["verificacoes"]:
+            if v.get("modo") not in ("bloqueia", "informa"):
+                raise ErroUso(f"verificação {v.get('codigo')}: modo tem de ser 'bloqueia' ou 'informa'")
+        trechos = [m["regra_sql"], m["chaves_origem_sql"], m["impressao_sql"], m["conferencia"]["ctes"]] + \
+                  [v.get("obtido", "") for v in m["conferencia"]["verificacoes"]]
+        if any(";" in re.sub(r"'(?:[^'\\]|\\.)*'", "", x) for x in trechos):
+            raise ErroUso("trecho SQL do manifesto com ';' (uma instrução só, sem instrução extra)")
         arqs = arquivos_do_pacote(m, perfil)
     except KeyError as e:
         raise ErroUso(f"manifesto ou perfil sem o campo {e}")
@@ -719,6 +727,8 @@ def comparar(gerado, repo, ref, politica):
     classes = pol.get("arquivos")
     if not isinstance(classes, dict):
         raise ErroUso("política sem o mapa 'arquivos'")
+    if not os.path.isdir(gerado):
+        raise ErroUso(f"pasta gerada não encontrada: {gerado}")
     nomes, blob = git_blobs(repo, ref)
     gerados = []
     for raiz, _d, fs in os.walk(gerado):
@@ -858,6 +868,9 @@ def main(argv=None):
     except ErroUso as e:
         print(f"ERRO: {e}", file=sys.stderr)
         return 2
+    except Exception as e:  # entrada malformada (manifesto, perfil, política): erro de uso, nunca rc de reprovação
+        print(f"ERRO: entrada malformada ({type(e).__name__}: {e})", file=sys.stderr)
+        return 2
     return 2
 
 
@@ -930,15 +943,16 @@ class Pacote:
         return os.path.isfile(self.caminho(rel))
 
     def ler(self, rel):
+        """Texto com fim de linha LF (o que o git guarda), qualquer que seja o checkout."""
         with open(self.caminho(rel), encoding="utf-8", newline="") as fh:
-            return fh.read()
+            return fh.read().replace("\r\n", "\n")
 
     def sqls(self, amb=None):
         saida = {}
         for raiz, _d, fs in os.walk(self.raiz):
             for f in fs:
                 rel = os.path.relpath(os.path.join(raiz, f), self.raiz).replace(os.sep, "/")
-                if not rel.endswith(".sql") or not rel.startswith(("sql/", "carga/")):
+                if not rel.lower().endswith(".sql") or rel.startswith("evidencias/"):
                     continue
                 if amb and not (f".{amb}.sql" in rel or (amb == "prd" and rel == "sql/00_pre_requisitos_acesso.sql")):
                     continue
@@ -958,9 +972,10 @@ def norm_script(rel):
 
 
 def sha256_arquivo(caminho):
+    """sha256 do conteúdo com fim de linha LF: o mesmo SQL dá o mesmo hash em checkout CRLF ou LF."""
     import hashlib
     with open(caminho, "rb") as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
+        return hashlib.sha256(fh.read().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def ler_prova(p, prova, leitores):
@@ -1050,7 +1065,9 @@ def norm_titulo(t):
 # ---------------------------------------------------------------- verificadores (cada um devolve (estado, motivo))
 # estado: "PASSA", "FALHA" ou "PENDENTE"
 
-NEUTRO = [re.compile(r"\bWHERE\s+TRUE\b", re.I), re.compile(r"\bWHERE\s+(\d+|'[^']*')\s*=\s*\1\b", re.I),
+TAUTO = r"(?:TRUE|(\d+|'[^']*')\s*=\s*\1(?![\w']))"
+NEUTRO_E = re.compile(r"\bWHERE\s+" + TAUTO + r"\s+AND\b", re.I)          # WHERE 1 = 1 AND x  ->  WHERE x
+NEUTRO = [re.compile(r"\bWHERE\s+" + TAUTO + r"(?!\s+(?:AND|OR)\b)", re.I),  # WHERE TRUE (sozinho) some
           re.compile(r"\bCASE\s+WHEN\s+TRUE\s+THEN\b", re.I)]
 TRANSFORMA = re.compile(r"\bOVER\s*\(|\bGROUP\s+BY\b|\bJOIN\b|\bWHERE\b|\bUNION\b|\bCASE\b|\bQUALIFY\b|\bDISTINCT\b|"
                         r"\b(?:SUM|COUNT|AVG|MIN|MAX|LOGICAL_OR|LOGICAL_AND|ARRAY_AGG|STRING_AGG)\s*\(", re.I)
@@ -1078,12 +1095,13 @@ def v_sem_replica(p, r):
     if exc:
         et = p.doc("ET")
         ok = (exc.get("motivo") and exc.get("decisao") and re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(exc.get("data", "")))
-              and et and p.existe(et) and exc["motivo"] in p.ler(et))
+              and et and p.existe(et) and exc["motivo"] in sem_conformidade(p.ler(et)))
         return ("PASSA", "exceção decidida pelo solicitante") if ok else ("FALHA", "exceção sem motivo, decisão, data ou registro na ET")
     if not str(pr.get("regra", "")).strip():
         return "FALHA", "produto sem regra"
     sql = re.sub(r"--[^\n]*|/\*.*?\*/", " ", p.m["regra_sql"], flags=re.S)
     sql = re.sub(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"", "''", sql)
+    sql = NEUTRO_E.sub("WHERE ", sql)
     for n in NEUTRO:
         sql = n.sub(" ", sql)
     if not TRANSFORMA.search(sql):
@@ -1091,8 +1109,9 @@ def v_sem_replica(p, r):
     cod = pr.get("verificacao_regra")
     contrato = {c for f in p.m["formas"] for c in p.m["conferencia"]["contrato"][f]}
     cobertos = {c for s in p.m.get("sabotagens", []) for c in s.get("verificacoes", [])}
-    if cod not in contrato or cod not in cobertos:
-        return "FALHA", "verificacao_regra ausente do contrato ou sem sabotagem"
+    bloqueia = {v["codigo"] for v in p.m["conferencia"]["verificacoes"] if v.get("modo") == "bloqueia"}
+    if cod not in contrato or cod not in cobertos or cod not in bloqueia:
+        return "FALHA", "verificacao_regra ausente do contrato, sem sabotagem ou que não bloqueia"
     return "PASSA", ""
 
 
@@ -1101,17 +1120,24 @@ IDENT = re.compile(r"^[\w-]+(\.[\w-]+){1,3}$")
 
 
 def referencias_leitura(texto):
+    """Referências a tabela: toda referência entre crases com ponto (inclusive por parte e em junção por vírgula) e as
+    sem crase depois de FROM, JOIN ou vírgula; apelido e CTE declarados no texto (`AS x`, `x AS (`) não contam."""
+    texto = re.sub(r"--[^\n]*", " ", texto)
+    texto = re.sub(r"\b[rRbB]?'(?:[^'\\\n]|\\.)*'", "''", texto)  # texto entre aspas (inclusive regex com crase) não é referência
+    texto = re.sub(r"`\s*\.\s*`", ".", texto)
+    apelidos = {a.lower() for a in re.findall(r"\bAS\s+(\w+)", texto, re.I)}
+    apelidos |= {a.lower() for a in re.findall(r"\b(\w+)\s+AS\s*\(", texto, re.I)}
+    apelidos |= {a.lower() for a in re.findall(r"`[^`]+`\s+(?!AS\b|WHERE\b|ON\b|JOIN\b|LEFT\b|INNER\b|FULL\b|CROSS\b|GROUP\b|ORDER\b)(\w+)", texto, re.I)}
     refs, ruins = set(), []
-    for m in LEITURA.finditer(texto):
+    for tok in re.findall(r"`([^`]+)`", texto):
+        if "." in tok:
+            if not IDENT.match(tok) and "INFORMATION_SCHEMA" not in tok and "region-" not in tok:
+                ruins.append(tok)
+            else:
+                refs.add(tok)
+    for m in re.finditer(r"(?:\b(?:FROM|JOIN)|,)\s+([A-Za-z_][\w-]*(?:\.[\w-]+){1,3})\b(?!\s*\()", texto, re.I):
         tok = m.group(1)
-        if tok == "(" or tok.upper() == "UNNEST":
-            continue
-        if tok.startswith("`"):
-            tok = tok.strip("`").replace("`.`", ".")
-        if "." not in tok:
-            continue  # CTE ou apelido
-        if not IDENT.match(tok) and "INFORMATION_SCHEMA" not in tok and "region-" not in tok:
-            ruins.append(tok)
+        if tok.split(".")[0].lower() in apelidos:
             continue
         refs.add(tok)
     return refs, ruins
@@ -1133,7 +1159,7 @@ def v_origem_tabela_fisica(p, r):
         for x in refs:
             base = ".".join(x.split(".")[:3])
             if x.split(".")[:2] == destino.split(".") or any(x == q or x.startswith(q + ".") for q in proprios) \
-                    or base in proprios:
+                    or base in proprios or x.split(".")[:2] == [c.proj, f"region-{c.regiao}"]:
                 continue
             lidas.add(x)
     fora = sorted(lidas - origens)
@@ -1225,6 +1251,8 @@ def v_nomes_padrao(p, r):
         pre, tipo, meio, ult = partes[0], partes[1], partes[2:-1], partes[-1]
         if len(pre) > n["prefixo_max"]:
             erros.append(f"{nome}: prefixo longo")
+        if pre not in (p.m["objeto"]["prefixo"], cp):
+            erros.append(f"{nome}: prefixo diferente do objeto ({p.m['objeto']['prefixo']})")
         if tipo.upper() not in tipos:
             erros.append(f"{nome}: tipo {tipo} fora da lista")
         erros += [f"{nome}: qualificador {x} fora da lista" for x in meio if x.upper() not in qual]
@@ -1269,6 +1297,9 @@ ROT_DDL = re.compile(r"labels = (\[\([^\]]*\)\])")
 
 def v_rotulos(p, r):
     pr = p.perfil["rotulos"]
+    chaves = [k for k, _v in p.m["rotulos"]["pares"]]
+    if len(set(chaves)) != len(chaves):
+        return "FALHA", "chave de rótulo repetida"
     pares = dict(p.m["rotulos"]["pares"])
     falta = [k for k in pr["obrigatorios"] if k not in pares]
     if falta:
@@ -1332,15 +1363,22 @@ def v_origens_permitidas(p, r):
     return "PASSA", ""
 
 
+def sem_conformidade(txt):
+    """O bloco de conformidade cita motivos (inclusive frases reprovadas): fica fora das regras que leem a ET."""
+    i0, i1 = txt.find(CONF_INI), txt.find(CONF_FIM)
+    return txt[:i0] + txt[i1 + len(CONF_FIM):] if 0 <= i0 < i1 else txt
+
+
 def textos_md(p):
     rels = list((p.m.get("documentos") or {}).keys()) + ([p.m["email"]] if p.m.get("email") else [])
     return {rel: p.ler(rel) for rel in rels if rel.endswith(".md") and p.existe(rel)}
 
 
 def v_sem_decisao_do_publicador(p, r):
-    frases = [f.replace("{publicador}", p.pub).casefold() for f in p.perfil["comunicacao"]["frases_proibidas"]]
+    norm = lambda s: re.sub(r"\s+", " ", s).casefold()
+    frases = [norm(f.replace("{publicador}", p.pub)) for f in p.perfil["comunicacao"]["frases_proibidas"]]
     for rel, txt in textos_md(p).items():
-        t = txt.casefold()
+        t = norm(sem_conformidade(txt))
         for f in frases:
             if f in t:
                 return "FALHA", f"{rel}: frase proibida {f!r}"
@@ -1359,7 +1397,7 @@ def v_email_codigo(p, r):
     assunto = [l for l in linhas if l.startswith(e["marcador_assunto"])]
     if len(assunto) != 1:
         return "FALHA", "linha de assunto ausente ou repetida"
-    m = CODIGO.match(re.sub(r"^\s*(Re:\s*)?", "", assunto[0][len(e["marcador_assunto"]):].strip(), flags=re.I))
+    m = CODIGO.match(re.sub(r"^(?:\s*(?:re|res|enc|fw|fwd):)*\s*", "", assunto[0][len(e["marcador_assunto"]):].strip(), flags=re.I))
     cod = p.m["pacote"]["codigo"]
     if not m or m.group(0) != f"[{cod}]" or m.group(1) != p.m["pacote"]["codigo_projeto"]:
         return "FALHA", "assunto sem o código do pacote ou com outro projeto"
@@ -1398,6 +1436,9 @@ def v_carga_assert(p, r):
                any(a.count("EXCEPT DISTINCT") >= 2 and "NOT EXISTS" in a for a in asserts)]
         if not all(tem):
             return "FALHA", f"{rel}: falta ASSERT de destino não vazio, chave única e não nula ou conjunto de chaves"
+    chs = p.m["chaves_origem_sql"]
+    if "{origem}." not in chs or p.m["dataset"]["nome"] in chs or (p.m["objeto"].get("tabela") or "\0") in chs:
+        return "FALHA", "chaves_origem_sql não lê a origem (ou lê o destino): o ASSERT do conjunto de chaves seria tautológico"
     provas = (p.m.get("provas") or {}).get("carga", [])
     casos = CASOS_CARGA
     ok = set()
@@ -1420,13 +1461,22 @@ def v_carga_assert(p, r):
 
 
 def ordem_da_janela(regra_sql):
-    m = re.search(r"ROW_NUMBER\(\)\s+OVER\s*\(\s*PARTITION BY (.*?)\s+ORDER BY (.*?)\)\s+AS", regra_sql, re.S)
-    return (m.group(1), m.group(2)) if m else (None, None)
+    """PARTITION BY e ORDER BY da janela de ROW_NUMBER, em qualquer forma (AS rn ou QUALIFY), por parênteses balanceados."""
+    m = re.search(r"ROW_NUMBER\(\)\s+OVER\s*\(", regra_sql, re.I)
+    if not m:
+        return None, None
+    i, nivel = m.end(), 1
+    while i < len(regra_sql) and nivel:
+        nivel += {"(": 1, ")": -1}.get(regra_sql[i], 0)
+        i += 1
+    dentro = regra_sql[m.end():i - 1]
+    q = re.match(r"\s*PARTITION BY (.*?)\s+ORDER BY (.*)$", dentro, re.S | re.I)
+    return (q.group(1), q.group(2)) if q else ("", dentro)
 
 
 def v_contrato_codigos(p, r):
     conf = p.m["conferencia"]
-    cats = {v.get("categoria") for v in conf["verificacoes"]}
+    cats = {v.get("categoria") for v in conf["verificacoes"] if v.get("modo") == "bloqueia"}
     falta = [c for c in p.perfil["conferencia"]["categorias_obrigatorias"] if c not in cats]
     if falta:
         return "FALHA", "conferência sem as categorias " + ", ".join(falta)
@@ -1486,6 +1536,9 @@ def v_disparo(p, r):
             if "IS DISTINCT FROM" not in t or not re.search(r"= 'COB' AND \w+ = 'PASSA'\) = 1 AND COUNTIF\(\w+ = 'FALHA'\) = 0", t):
                 return "FALHA", f"{rel}: aprovação sem COB e sem FALHA, ou sem o ramo da impressão"
     provas = (p.m.get("provas") or {}).get("disparo", [])
+    rep = chave_unica_de_prova(p, [(pr.get("caso"), pr) for pr in provas])
+    if rep:
+        return "FALHA", "prova do disparo reutilizada: " + rep[0]
     for forma in p.m["formas"]:
         agir = "CARREGAR" if forma == "B" else "CONFERIR"
         for ramo in RAMOS:
@@ -1496,9 +1549,10 @@ def v_disparo(p, r):
                     if pr.get("leitor") == "acao" and len(pr.get("formas", [])) != 1:
                         return "FALHA", f"prova de ação em texto vale para uma forma só: {pr.get('caso')}"
                     decide = {"A": "00_decide_conferencia", "B": "00_decide_carga"}
-                    aceitos = [f"carga/{a}_forma_{f}/{decide[f]}.{a}.sql" for a in p.m["ambientes"] for f in pr.get("formas", [])]
-                    if not script_admissivel(pr, aceitos):
-                        return "FALHA", f"prova do disparo com script fora do disparo da forma: {pr.get('script')}"
+                    scr = (pr.get("scripts") or {}).get(forma, pr.get("script") if len(pr.get("formas", [])) == 1 else None)
+                    aceitos = [f"carga/{a}_forma_{forma}/{decide[forma]}.{a}.sql" for a in p.m["ambientes"]]
+                    if not scr or not script_admissivel({"script": scr}, aceitos):
+                        return "FALHA", f"forma {forma}: prova do disparo sem o script do disparo dessa forma ({pr.get('caso')})"
                     val, erro = ler_prova(p, pr, {"acao_por_forma", "acao"})
                     if erro:
                         return "FALHA", erro
@@ -1508,7 +1562,9 @@ def v_disparo(p, r):
     return "PASSA", ""
 
 
+DESTROI = re.compile(r"\b(?:DROP|TRUNCATE)\s+(?:TABLE|VIEW|SCHEMA|EXTERNAL|MATERIALIZED|FUNCTION|PROCEDURE)\b", re.I)
 ALTERA = re.compile(r"^(CREATE (?:OR REPLACE )?(?:VIEW|TABLE IF NOT EXISTS|TABLE|SCHEMA IF NOT EXISTS) `([^`]+)`|ALTER SCHEMA `([^`]+)`|"
+                    r"UPDATE `([^`]+)`|MERGE(?: INTO)? `([^`]+)`|"
                     r"INSERT INTO `([^`]+)`|DELETE FROM `([^`]+)`)", re.M)
 GUARDA = re.compile(r"RAISE USING MESSAGE = 'ABORTA: (?:dataset )?(\w+) existe sem a marca")
 
@@ -1516,6 +1572,8 @@ GUARDA = re.compile(r"RAISE USING MESSAGE = 'ABORTA: (?:dataset )?(\w+) existe s
 def v_guarda_objeto(p, r):
     alteram = {}
     for rel, t in p.sqls().items():
+        if DESTROI.search(t):
+            return "FALHA", f"{rel}: instrução destrutiva (DROP ou TRUNCATE) no pacote"
         alts = list(ALTERA.finditer(t))
         if not alts:
             continue
@@ -1530,6 +1588,9 @@ def v_guarda_objeto(p, r):
     if not p.existe(p0) or "BASE TABLE" not in p.ler(p0):
         return "FALHA", "P0 ausente ou sem BASE TABLE"
     provados, intactos = set(), set()
+    rep = chave_unica_de_prova(p, [(pr.get("caso"), pr) for pr in (p.m.get("provas") or {}).get("guarda", [])])
+    if rep:
+        return "FALHA", "prova de guarda reutilizada: " + rep[0]
     for pr in (p.m.get("provas") or {}).get("guarda", []):
         val, erro = ler_prova(p, pr, {"texto_aborta", "erro_aborta", "verdadeiro"})
         if erro:
@@ -1714,8 +1775,8 @@ def avaliar_regra(p, r, conformidade=None):
                 e, mot = v_molde_secoes(p, r, conformidade)
             else:
                 e, mot = VERIFICADORES[nome](p, r)
-        except (KeyError, IndexError, TypeError, ValueError, OSError) as ex:
-            e, mot = "FALHA", f"{nome}: entrada incompleta ({type(ex).__name__}: {ex})"
+        except Exception as ex:  # entrada malformada nunca vira PASSA nem derruba o comando
+            e, mot = "FALHA", f"{nome}: entrada incompleta ou malformada ({type(ex).__name__}: {ex})"
         estados.append(e)
         if mot:
             motivos.append(f"{nome}: {mot}" if e != "PASSA" else mot)
@@ -1733,7 +1794,7 @@ def avaliar_regra(p, r, conformidade=None):
             if d.get("regra") == r["id"]:
                 et = p.doc("ET")
                 ok = (r.get("admite_desvio") and d.get("decisao") and re.fullmatch(r"\d{2}/\d{2}/\d{4}", str(d.get("data", "")))
-                      and et and p.existe(et) and d["decisao"] in p.ler(et))
+                      and et and p.existe(et) and d["decisao"] in sem_conformidade(p.ler(et)))
                 if ok:
                     res = "PASSA_COM_DESVIO"
                     motivos.append(f"desvio decidido em {d['data']}")

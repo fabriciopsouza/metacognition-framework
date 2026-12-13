@@ -551,6 +551,110 @@ xl = os.path.join(OUT_LIMPO, "checklist-envio.xlsx")
 q = subprocess.run([sys.executable, "-B", kit.runbook(), "conferir", xl], capture_output=True)
 confere(os.path.isfile(xl) and q.returncode == 0, "A5 checklist em xlsx gerada e conferida", q.returncode)
 
+# edge-case-hunter do momento 3: cada caso alto e os médios corrigidos
+def regra(sql):
+    return lambda m: m.update(regra_sql=sql)
+
+
+def dup_management(m):
+    m["rotulos"]["pares"].insert(0, ["management", "area_sub_time"])
+
+
+def tudo_informa(m):
+    for v in m["conferencia"]["verificacoes"]:
+        v["modo"] = "informa"
+
+
+def disparo_reusado(m):
+    for p in m["provas"]["disparo"]:
+        if p["ramo"] >= 2:
+            p["chave"] = "d_1"
+
+
+def guarda_reusada(m):
+    for p in m["provas"]["guarda"]:
+        if p["leitor"] == "texto_aborta":
+            p["chave"] = "g_0"
+
+
+def disparo_so_script_b(m):
+    for p in m["provas"]["disparo"]:
+        p.pop("scripts", None)
+
+
+def qualify(m):
+    m["regra_sql"] = ("WITH e AS (\n  SELECT DATE(data_pedido) AS dia, loja, valor AS valor_total, devolvido AS tem_devolucao\n"
+                      "  FROM `{origem}.pedido`\n  QUALIFY ROW_NUMBER() OVER (PARTITION BY DATE(data_pedido) ORDER BY atualizado_em DESC) = 1\n)\n"
+                      "SELECT\n  {colunas}\nFROM e")
+
+
+def chaves_do_destino(m):
+    m["chaves_origem_sql"] = "SELECT vdia_dat_venda, vdia_cod_loja FROM `exemplo-proj-prd.rf_vendas.ft_venda_dia_loja`"
+
+
+ORIG = "FROM `{origem}.pedido` AS e"
+for nome, kw, esperado in (
+        ("P01 tautologia com texto", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE 'a' = 'a'")}, ["P01"]),
+        ("P01 filtro real depois de WHERE 1 = 1 passa", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE 1 = 1 AND e.loja <> 'x'")}, []),
+        ("P03 crase por parte fora das origens", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE e.loja IN (SELECT loja FROM `outro-proj`.`ds`.`tab`)")}, ["P03"]),
+        ("P03 junção por vírgula fora das origens", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + ", `outro-proj.ds.tab` AS f WHERE e.loja = f.loja")}, ["P03"]),
+        ("P03 FROM de função não é leitura", {"mut_m": regra("SELECT\n  {colunas}\n" + ORIG + " WHERE EXTRACT(YEAR FROM e.dia) > 2000")}, []),
+        ("P15 desempate parcial na forma QUALIFY", {"mut_m": qualify}, ["P15"]),
+        ("P09 rótulo com chave repetida", {"mut_m": dup_management}, ["P09"]),
+        ("P15 conferência sem verificação que bloqueia", {"mut_m": tudo_informa}, ["P01", "P15"]),
+        ("P16 a mesma prova para vários ramos", {"mut_m": disparo_reusado}, ["P16"]),
+        ("P16 prova da forma A só com o script da B", {"mut_m": disparo_so_script_b}, ["P16"]),
+        ("P17 a mesma prova para várias guardas", {"mut_m": guarda_reusada}, ["P17"]),
+        ("P14 chaves da origem lidas do destino", {"mut_m": chaves_do_destino}, ["P14"]),
+        ("P13 frase proibida com espaço e quebra de linha", {"mut_m": doc_texto("README.md", "Consumo: painel de vendas.", "Consumo: painel de vendas; o  Publicador\nExemplo decide a forma.")}, ["P13"]),
+        ("P17 instrução destrutiva no pacote", {"mut_gerado": lambda out: gravar(os.path.join(out, "sql", "prd", "zz_limpa.prd.SQL"), "DROP TABLE `x.y.z`;\n")}, ["P17", "P22"]),
+        ("P20 assunto com Re: repetido passa", {"mut_m": doc_texto("pedido/EMAIL.md", "**Assunto:** [", "**Assunto:** Re: RES: [")}, []),
+        ("P07 prefixo de coluna diferente do objeto", {"mut_m": lambda m: col(m, "vdia_val_venda").update(nome="zzzz_val_venda")}, ["P07"])):
+    try:
+        r, _ = ensaio(**kw)
+        obtido = falhas(r)
+    except kit.ErroUso as e:
+        obtido = f"ErroUso: {e}"
+    confere(obtido == esperado, f"edge: {nome} -> {esperado}", obtido)
+for nome, mut in (("documento com nome de SQL", lambda m: m["documentos"].update({"sql/prd/00_x.prd.sql": [{"texto": "DROP TABLE x;"}]})),
+                  ("segunda instrução na regra", regra("SELECT\n  {colunas}\n" + ORIG + ";\nUPDATE `a.b.c` SET x = 1 WHERE TRUE")),
+                  ("modo fora do domínio", lambda m: m["conferencia"]["verificacoes"][1].update(modo="bloquear"))):
+    confere(rc_de(lambda: ensaio(mut_m=mut)) == 2, f"edge: gerar recusa {nome} (rc 2)")
+# conformidade não trava a correção: frase plantada, gravada no bloco, depois corrigida
+r, OUT_F = ensaio(mut_m=doc_texto("README.md", "Consumo: painel de vendas.", "Consumo: painel de vendas; o Publicador Exemplo decide a forma."))
+cam = os.path.join(OUT_F, "README.md")
+gravar(cam, ler(cam).replace("; o Publicador Exemplo decide a forma.", "."))
+mm = json.loads(ler(os.path.join(OUT_F, "manifesto.json")))
+doc_texto("README.md", "Consumo: painel de vendas; o Publicador Exemplo decide a forma.", "Consumo: painel de vendas.")(mm)
+jgravar(os.path.join(OUT_F, "manifesto.json"), mm)
+kit.verificar(OUT_F, PERFIL, gravar_et=True)
+confere(falhas(kit.verificar(OUT_F, PERFIL)) == [], "edge: o bloco de conformidade não trava a correção de uma frase proibida")
+# fim de linha CRLF no checkout não reprova o pacote correto
+_, OUT_C = ensaio()
+for r_, _d, fs in os.walk(OUT_C):
+    for f in fs:
+        if f.endswith((".sql", ".md")):
+            c = os.path.join(r_, f)
+            with open(c, "rb") as fh:
+                b = fh.read()
+            with open(c, "wb") as fh:
+                fh.write(b.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+confere(falhas(kit.verificar(OUT_C, PERFIL)) == [], "edge: pacote correto com CRLF no checkout passa")
+# entrada malformada: rc 2 pela linha de comando, nunca traceback com rc 1
+_, OUT_M = ensaio()
+mm = json.loads(ler(os.path.join(OUT_M, "manifesto.json")))
+mm["produto"]["excecao_replica"] = True
+mm["sabotagens"].append("x")
+jgravar(os.path.join(OUT_M, "manifesto.json"), mm)
+q = subprocess.run([sys.executable, "-X", "utf8", KIT, "verificar", OUT_M, "--perfil", os.path.join(BIB, "governanca", "perfil-publicador-exemplo.json")],
+                   capture_output=True, text=True, encoding="utf-8")
+confere(q.returncode in (1, 2) and "Traceback" not in q.stderr, "edge: manifesto malformado sem traceback", (q.returncode, q.stderr[-200:]))
+polm = os.path.join(TMP, "pol-malformada.json")
+jgravar(polm, {"arquivos": {"a.sql": "identico"}})
+q = subprocess.run([sys.executable, "-X", "utf8", KIT, "comparar", "--gerado", OUT_M, "--git", GIT, "--ref", "HEAD", "--politica", polm],
+                   capture_output=True, text=True, encoding="utf-8")
+confere(q.returncode == 2 and "Traceback" not in q.stderr, "edge: política malformada dá rc 2", (q.returncode, q.stderr[-200:]))
+
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"\n{'FAIL' if FALHAS else 'PASS'}: {len(FALHAS)} falha(s)")
 sys.exit(1 if FALHAS else 0)

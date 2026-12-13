@@ -436,7 +436,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    },
    {
     "caso": "ramo1",
@@ -448,7 +452,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    },
    {
     "caso": "ramo2",
@@ -460,7 +468,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    },
    {
     "caso": "ramo3",
@@ -472,7 +484,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    },
    {
     "caso": "ramo4",
@@ -484,7 +500,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    },
    {
     "caso": "ramo5",
@@ -496,7 +516,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    },
    {
     "caso": "ramo6",
@@ -508,7 +532,11 @@
     "formas": [
      "A",
      "B"
-    ]
+    ],
+    "scripts": {
+     "A": "carga/dev_forma_A/00_decide_conferencia.dev.sql",
+     "B": "carga/dev_forma_B/00_decide_carga.dev.sql"
+    }
    }
   ],
   "guarda": [
