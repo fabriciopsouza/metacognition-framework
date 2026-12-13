@@ -12,7 +12,7 @@ produces:
   - "manifesto.json do objeto (fonte única do pacote)"
   - "pacote gerado: SQL de dataset, objeto, conferência, carga, disparos e pré-requisito; DE-PARA; documentos; e-mail; checklist em xlsx"
   - "JSON do verificador por regra do perfil e o bloco de conformidade na ET"
-pass_criteria: "PASS sse: (1) o perfil veio da biblioteca pelo `pacote.py iniciar`, registrado no manifesto com slug, versão e sha256; (2) `pacote.py verificar` dá rc 0 (nenhuma FALHA nem PASSA_HISTORICO) com esse perfil; (3) cada verificação que pode falhar tem sabotagem executada no desenvolvimento, com prova que traz o sha256 do SQL executado; (4) o e-mail tem o código padronizado no assunto e no rodapé e pergunta ao publicador só fato; (5) nada foi enviado, publicado em produção ou liberado a terceiro sem a frase literal do dono."
+pass_criteria: "PASS sse: (1) o perfil veio da biblioteca pelo `pacote.py iniciar`, registrado no manifesto com slug, versão e sha256; (2) `pacote.py verificar` dá rc 0 (nenhuma FALHA nem PASSA_HISTORICO, e o rastreio de tabelas sem FALHA) com esse perfil; (3) cada verificação que pode falhar tem sabotagem executada no desenvolvimento, com prova que traz o sha256 do SQL executado; (4) o e-mail tem o código padronizado no assunto e no rodapé e pergunta ao publicador só fato; (5) nada foi enviado, publicado em produção ou liberado a terceiro sem a frase literal do dono."
 confidence_required: true
 enforcement:
   ide: "kit .agent/skills/pacote-publicacao/kit/pacote.py (verificar reprova o pacote fora do perfil, rc 1); canário tools/test_pacote_publicacao.py (sabotagens, leitores, comparador, isolamento de nomes, resolução do perfil e texto desta skill)"
@@ -56,7 +56,7 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
 | (a) | Resolver a empresa do projeto pela biblioteca (regra de isolamento do dono; sem resolução, perguntar ao dono e parar). Carregar o perfil do publicador. Com perfil ausente: perguntar ao dono os critérios do publicador e registrar o perfil na biblioteca pela sessão dona dela, antes de seguir | `iniciar` | rc 0 |
 | (b) | Ler os critérios no perfil antes de desenhar. Critério do publicador conhecido e fora do perfil vai à sessão dona da biblioteca; não desenhar sobre critério não registrado | leitura do perfil | nenhum critério fora do perfil |
 | (c) | Declarar o produto analítico: o que entrega, grão (uma linha por quê), regra em uma frase, consumo. Sem regra de negócio, agregação ou integração, o objeto não vai à camada final (réplica); exceção só com motivo, decisão literal do solicitante e data, registrada na ET | manifesto `produto` | `produto` completo |
-| (d) | Medir as origens: tipo físico (tabela, nunca view), linhas, cadência pelo carimbo, nulos e repetição da chave. O tipo físico em produção é provado pela conta publicadora: medição dela, ou o pré-requisito P0 do pacote, que ela roda | `medir-sql`; resultado em `medicoes` (conta, ambiente, data, consulta, resultado) | `medicoes` preenchidas |
+| (d) | Medir as origens: tipo físico (tabela, nunca view), linhas, cadência pelo carimbo, nulos e repetição da chave. O tipo físico em produção é provado pela conta publicadora: medição dela, ou o pré-requisito P0 do pacote, que ela roda. Rastrear cada tabela localizada no trabalho (origem lida pelo pacote ou auxiliar, como a da referência): documentar, validar contra a referência e registrar no catálogo do projeto (regra 7) | `medir-sql`; resultado em `medicoes` (conta, ambiente, data, consulta, resultado); blocos `documentacao`, `validacao` e `registro` em `origens` e `auxiliares`; `rastreio` e `lacunas` | `medicoes` e os três blocos de cada tabela preenchidos |
 | (e) | Escrever o manifesto e gerar o pacote; a prosa é do autor, as tabelas derivadas (verificações, sabotagens, rótulos, colunas) o kit gera | `gerar` | rc 0 |
 | (f) | No ambiente de desenvolvimento do projeto alvo, pela regra dele: carga em transação com ASSERT, conferência, uma sabotagem por verificação que pode falhar, guardas contra objeto alheio, ramos do disparo. Cada prova grava o sha256 do SQL executado (`hash`) e aponta caso, forma, script, arquivo de evidência, chave e leitor | `hash`; provas no `manifesto.json` do pacote | `provas` e `sabotagens` preenchidas |
 | (g) | E-mail curto com o código padronizado do dono no assunto e no rodapé: o solicitante decide, o publicador publica, pergunta só de fato (norma, permissão, horário, prazo); alternativa técnica vai pronta como contingência. Gravar a conformidade na ET e verificar | `verificar --gravar-et`, depois `verificar` | rc 0 |
@@ -84,7 +84,16 @@ O `iniciar` resolve e valida o perfil, cria ou lê `<projeto-alvo>/<objeto>/mani
    Identidade montada de propósito (função que devolve a própria coluna) é limite HUMANO, coberto
    pela prova da regra com sabotagem executada.
 
+7. Rastreio de tabelas do GCP (regra do dono de 13/12/2026): toda tabela localizada no trabalho é documentada, validada e
+   registrada, e a pipeline a ser agendada é o próprio pacote (orquestração, frescor e, em cada forma, uma verificação que
+   bloqueia e compara o objeto com a origem). O GAP (`lacunas`: o que falta, dono, próximo passo) explica o que falta e não
+   dispensa nenhum passo; NÃO VALIDADO exige GAP da tabela. A evidência da validação é um arquivo de `evidencias/` com o
+   sha256 e um trecho com o nome da tabela e o veredito. A declaração `rastreio` (completo, quem, data) afirma que nenhuma
+   tabela localizada ficou fora de `origens` e `auxiliares`. O `verificar` devolve `rastreio_tabelas`: FALHA dá rc 1.
+
 ## Saída ao dono
 
 Pacote, JSON do verificador e checklist com caminho absoluto; o que ficou PENDENTE_PUBLICADOR; o que é HUMANO e não foi
-conferido por script; o rascunho do e-mail; e o pedido da frase literal para enviar.
+conferido por script; a tabela de rastreio (tabela · documentado · validado · registrado · pipeline · GAPS, de
+`rastreio_tabelas.linhas`, mais `gaps_pacote`), que vai também no PR ou handoff do trabalho; o rascunho do e-mail; e o
+pedido da frase literal para enviar.

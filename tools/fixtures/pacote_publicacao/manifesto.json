@@ -158,7 +158,35 @@
    "carimbo": "atualizado_em",
    "chave_natural": [
     "id_pedido"
-   ]
+   ],
+   "documentacao": {
+    "o_que": "pedidos de venda de exemplo, um por pedido",
+    "grao": "uma linha por pedido",
+    "campos_usados": [
+     "id_pedido",
+     "data_pedido",
+     "loja",
+     "valor",
+     "atualizado_em"
+    ],
+    "regra_leitura": "todas as linhas; valor em reais",
+    "fonte": "sistema de vendas de exemplo",
+    "uso": "base da venda por dia e loja"
+   },
+   "validacao": {
+    "referencia": "relatorio de vendas de exemplo",
+    "veredito": "VALIDADO",
+    "data": "10/12/2026",
+    "evidencia": {
+     "arquivo": "evidencias/execucao.json",
+     "sha256": "",
+     "chave": "pedido: VALIDADO contra o relatorio de vendas de exemplo"
+    }
+   },
+   "registro": {
+    "onde": "catalogo de exemplo do projeto",
+    "data": "10/12/2026"
+   }
   }
  ],
  "medicoes": [
@@ -840,5 +868,45 @@
    }
   ]
  },
- "pessoas": []
+ "pessoas": [],
+ "auxiliares": [
+  {
+   "tabela": "exemplo-hub-prd.ref_vendas.relatorio_dia",
+   "chave_natural": [
+    "dia",
+    "loja"
+   ],
+   "documentacao": {
+    "o_que": "relatorio diario de exemplo usado como referencia",
+    "grao": "uma linha por dia e loja",
+    "campos_usados": [
+     "dia",
+     "loja",
+     "total"
+    ],
+    "regra_leitura": "dias fechados",
+    "fonte": "relatorio oficial de exemplo",
+    "uso": "referencia da validacao da origem"
+   },
+   "validacao": {
+    "referencia": "extrato de exemplo",
+    "veredito": "VALIDADO",
+    "data": "10/12/2026",
+    "evidencia": {
+     "arquivo": "evidencias/execucao.json",
+     "sha256": "",
+     "chave": "relatorio_dia: VALIDADO contra o extrato de exemplo"
+    }
+   },
+   "registro": {
+    "onde": "catalogo de exemplo do projeto",
+    "data": "10/12/2026"
+   }
+  }
+ ],
+ "rastreio": {
+  "completo": true,
+  "quem": "autor do pacote",
+  "data": "10/12/2026"
+ }
 }

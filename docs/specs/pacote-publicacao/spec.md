@@ -1,6 +1,6 @@
 # Especificação: skill pacote-publicacao, kit de geradores e perfil do publicador
 
-Tarefa T-20261212-2339 (orquestrador multi-IA) · versão 8 · 13/12/2026 · faixa F2 (rota: risco irreversível por sinal de
+Tarefa T-20261212-2339 (orquestrador multi-IA) · versão 9 · 13/12/2026 · faixa F2 (rota: risco irreversível por sinal de
 nome; gate humano antes do merge) · autor Claude Opus 5.5.
 
 Momento 1: r1 Codex REPROVADO (24 achados); r2 Sonnet REPROVADO (11); r3 Codex REPROVADO (18). Depois da 3ª reprovação:
@@ -48,6 +48,10 @@ leituras (CTE não usada, categorias e regra por forma, tipo físico diferente d
 teste. r16 Sonnet REPROVADO (1 alto: a CTE não usada era detectada pela contagem do nome, contornável com apelido
 homônimo), corrigido: resolução de fonte com grafo de uso por declaração (CTE interna homônima não marca a externa; CTE
 usada só por CTE não usada não conta); expressão de destruição sem uso removida. r17 Codex REPROVADO (1 alto: janela em CTE descartada pela principal passava na R1; 1 médio: A1a classificava `evidencias/**` como `nao_regerado` depois de copiá-las, divergente da política executada, que as tem como `identico`; 1 baixo: teste do grafo indireto). Terceira reprovação seguida: redesenho D-17; A1a corrigido no texto; grafo conferido direto no canário. r18 Sonnet APROVADO COM RESSALVAS (3 baixos de texto: junção com CTE de coluna descartada no limite humano da R1; SKILL.md alinhada ao D-17; consulta principal entre parênteses declarada como falso positivo), aplicadas.
+
+Bloco D-19 (13/12/2026, depois do merge do PR #240): rastreio de tabelas do GCP, regra do dono para toda tabela localizada (documentar,
+validar, registrar, pipeline a ser agendada e GAPS), recebida da coordenação das sessões; desenho na seção 4.5, prova no A6.
+D-18 é a decisão do perfil, registrada na biblioteca do cliente. Rodadas deste bloco: seção 10, parágrafo D-19.
 
 ## 1. Objetivo
 
@@ -100,7 +104,7 @@ Fonte única do pacote; o kit não tem regra de negócio. Família de saída →
 | DE-PARA (md e csv) | `colunas`, `fora`, `de_para` |
 | documentos | `documentos[arquivo]` = blocos `{"texto": ...}` (prosa autoral) e `{"gerado": <tipo>}` |
 | checklist de envio (JSON e xlsx) | `pacote`; perfil `publicador` |
-| verificador | `produto`, `medicoes`, `rotulos.conferencia`, `orquestracao`, `frescor`, `provas`, `sabotagens`, `conferencias_manuais`, `desvios`, `papeis` (qual arquivo é README, ET, EF, AVISO, aceite), `email` (caminho do e-mail), `objeto.alias_linha` (apelido da linha escolhida na janela), `perfil` (slug, versão e caminho gravados pelo `iniciar`) |
+| verificador | `origens[].documentacao`, `origens[].validacao`, `origens[].registro` e `lacunas` (4.5); `produto`, `medicoes`, `rotulos.conferencia`, `orquestracao`, `frescor`, `provas`, `sabotagens`, `conferencias_manuais`, `desvios`, `papeis` (qual arquivo é README, ET, EF, AVISO, aceite), `email` (caminho do e-mail), `objeto.alias_linha` (apelido da linha escolhida na janela), `perfil` (slug, versão e caminho gravados pelo `iniciar`) |
 
 Blocos gerados e onde são obrigatórios (o `verificar` regera cada bloco do manifesto e reprova bloco ausente ou diferente do
 regerado, o que impede bloco congelado):
@@ -192,10 +196,10 @@ publicador é regra local do dono (D-09).
 | (a) | resolver a empresa pela biblioteca (regra 9 do dono; sem resolução, perguntar e parar); `iniciar` | `iniciar` rc 0 |
 | (b) | ler os critérios no perfil; critério novo fora do perfil vai à sessão dona da biblioteca antes de desenhar | nenhum critério conhecido fora do perfil |
 | (c) | produto, grão, regra e consumo; sem regra, só com exceção decidida pelo solicitante (R1) | `produto` completo |
-| (d) | `medir-sql`; tipo físico em produção pela conta publicadora (medição ou P0) | `medicoes` preenchidas |
+| (d) | `medir-sql`; tipo físico em produção pela conta publicadora (medição ou P0); documentar, validar e registrar cada origem (4.5) | `medicoes` e os três blocos de cada origem preenchidos |
 | (e) | manifesto e `gerar` (inclui o xlsx da checklist) | rc 0 |
 | (f) | carga, conferência e uma sabotagem por verificação com FALHA possível, executadas no desenvolvimento do projeto alvo pela regra dele; evidências no pacote | `provas` e `sabotagens` preenchidas |
-| (g) | e-mail curto com código: o solicitante decide, o publicador publica, pergunta só de fato; `verificar --gravar-et` | `verificar` rc 0 (nem FALHA nem PASSA_HISTORICO) |
+| (g) | e-mail curto com código: o solicitante decide, o publicador publica, pergunta só de fato; `verificar --gravar-et` | `verificar` rc 0 (nem FALHA nem PASSA_HISTORICO, nem FALHA em `rastreio_tabelas`) |
 | (h) | checklist de envio preenchida pelo dono; envio só com frase literal do dono | passo de autorização marcado Feito |
 
 Passos da checklist (fixos no kit, nesta ordem; responsável; evidência; bloqueio): 1 VERIFICAR O PACOTE (agente; `verificar`
@@ -203,6 +207,33 @@ rc 0, falhas e históricas vazias; bloqueia os seguintes); 2 CONFERIR AS PENDÊN
 REMEDIR OS NÚMEROS DO ENVIO (agente; números com a data do envio); 4 REVISAR O E-MAIL (dono; código e pergunta só de fato); 5
 OBTER A AUTORIZAÇÃO DO DONO (dono; frase literal registrada; bloqueia o 6); 6 ENVIAR O E-MAIL (dono); 7 REGISTRAR O ENVIO
 (agente; linha no registro de envio com o código).
+
+### 4.5 Rastreio de tabelas do GCP (regra do dono de 13/12/2026; D-19)
+
+Obrigação do dono em todo trabalho com dado do GCP: toda tabela localizada é documentada, validada e registrada, e
+produz-se a pipeline a ser agendada, apontando para os dados do GCP e apontando os GAPS e necessidades, na hora ou, no
+máximo, ao final do trabalho. O GAP explica o que falta; não dispensa nenhum dos quatro passos. No pacote, a regra é do
+kit, não do perfil do publicador, e sai no JSON do `verificar` como `rastreio_tabelas`: resultado, motivo, uma linha por
+tabela (tabela · documentado (onde) · validado (veredito) · registrado (onde) · pipeline (objeto) · GAPS e necessidades) e
+`gaps_pacote`. A tabela de rastreio vai à saída ao dono e ao PR ou handoff do trabalho (SKILL.md, regra 7 e saída).
+
+| Passo | Onde no manifesto | O kit confere (forma e vínculo; o conteúdo fica com o humano, regra 3 da skill) |
+|---|---|---|
+| alcance | `origens`, `auxiliares` (tabelas localizadas que o pacote não lê, como a da referência), `rastreio`, `medicoes` e as leituras dos SQL | toda tabela lida pelos SQL de produção e de desenvolvimento está em `origens` (no ambiente dela) ou em `auxiliares`; toda medição é de uma origem; auxiliar com nome qualificado `projeto.dataset.tabela`; nenhuma tabela repetida; `rastreio` = `{completo: true, quem, data}`, a declaração humana de que nenhuma tabela localizada no trabalho ficou fora (o que o kit não vê, como consulta de análise, é HUMANO) |
+| documentar | `documentacao` e `chave_natural` de cada tabela | `o_que`, `grao`, `regra_leitura`, `fonte` e `uso` com texto; `campos_usados` e `chave_natural` listas não vazias de identificadores |
+| validar | `validacao` de cada tabela | `referencia` com texto; `veredito` em VALIDADO, COM RESSALVA ou NÃO VALIDADO; `ressalva` com texto se COM RESSALVA; GAP da própria tabela se NÃO VALIDADO (GAP do pacote ou de outra tabela não serve); `data` válida; `evidencia` = `{arquivo, sha256, chave}`: arquivo de `evidencias/` dentro do pacote, sha256 igual ao do arquivo e `chave` = trecho do arquivo com o nome da tabela (palavra inteira) e só o veredito declarado (NÃO VALIDADO não vale como VALIDADO). A tentativa frustrada também tem evidência |
+| registrar | `registro` de cada tabela | `onde` (catálogo do projeto) com texto; `data` válida |
+| pipeline a ser agendada | `orquestracao`, `frescor`, `conferencia` | os verificadores do kit `orquestracao` (responsável, local, ordem dos SQL essenciais por forma, tempestividade por origem) e `frescor` (nível, cadência com evidência, alerta, preservação) dão PASSA, chamados pelo kit qualquer que seja o perfil; em cada forma, ao menos uma verificação que bloqueia e compara o objeto com a origem (`cobertura` ou `linha_a_linha`): o canário |
+
+GAP = item de `lacunas`: `{origem, o_que, dono, proximo_passo}`, com `origem` = tabela de `origens` (nome curto ou
+qualificado), tabela de `auxiliares` (qualificada) ou `pacote`, e os três textos preenchidos. Resultado: FALHA se falta um
+passo (com ou sem GAP), se NÃO VALIDADO vem sem GAP da tabela, se `auxiliares` ou `lacunas` não é lista, ou se há GAP ou
+auxiliar malformado; GAP se há GAP declarado; PASSA se não há. Com FALHA, o `verificar` sai rc 1; GAP não bloqueia e vai na
+linha da tabela (ou em `gaps_pacote`, se do pacote). Entrada malformada nesta regra é FALHA, nunca PASSA.
+
+Limites: o kit confere forma e vínculo, não lê o catálogo nem a referência (o conteúdo é HUMANO, como na regra 3 da
+skill); tabela localizada fora dos SQL do pacote só entra pela mão de quem monta (`auxiliares`), sob a declaração
+`rastreio`; a documentação fica no `manifesto.json` do pacote, e o bloco gerado na ET é débito (D-19b); só BigQuery (D-06).
 
 ## 5. Matriz regra × verificador × nível
 
@@ -250,6 +281,8 @@ de referência e a biblioteca do cliente; saída em `manifesto/A1-RESULTADO.md` 
 | A4 | CI | duas bibliotecas fictícias com o mesmo publicador e parâmetros diferentes (sufixo da chave; chaves com traço): `iniciar` grava perfis distintos no manifesto e `verificar` dá vereditos distintos para o mesmo pacote; o manifesto iniciado por uma biblioteca, verificado com o perfil da outra → rc 2 (versão divergente); manifesto sem `perfil` → rc 2; perfil com a mesma versão e conteúdo trocado (sha256 diferente) → rc 2; biblioteca inexistente, sem perfil, perfil inválido (`regras` vazia, id repetido, sem verificador, verificador desconhecido) e perfil sem o piso → rc 2; hash da skill e do kit igual antes e depois. Canário estático da SKILL.md: comando de entrada = `iniciar --biblioteca --publicador`; nenhum caminho de perfil fixo em todo o texto; fases (a) a (h) na ordem; parada com perfil ausente; frase literal do dono antes de envio |
 | A4-l | local | `resolver-perfil --biblioteca <biblioteca do cliente> --publicador <slug>` rc 0; o perfil real tem R1 a R18 com os verificadores da seção 5; `molde_secoes` passa nos títulos medidos da ET e da EF do pacote de referência |
 | A5 | CI e local | `gerar` produz o xlsx e `runbook_analise.py conferir` dá rc 0 (fixture e pacote de referência); sem o passo 5 → `verificar` reprova com o id de `checklist_envio` |
+| A6 | CI | rastreio de tabelas (4.5), com uma origem e uma auxiliar na fixture: limpo PASSA, rc 0 e uma linha por tabela com as seis colunas; para a origem e para a auxiliar, cada bloco ausente → FALHA, também com GAP, e cada campo obrigatório vazio ou ausente → FALHA; NÃO VALIDADO sem GAP, com GAP só do pacote ou de outra tabela → FALHA, com GAP da tabela → GAP, rc 0 e o GAP na linha; COM RESSALVA sem ressalva → FALHA, com ressalva → passa; veredito fora do conjunto; evidência em texto solto, ausente, fora de `evidencias/`, fora do pacote, em caminho absoluto, com sha256 diferente, com chave ausente do arquivo, de outra tabela, sem o veredito declarado, com NÃO VALIDADO para VALIDADO ou com nome que só contém o da tabela → FALHA; `auxiliares` ou `lacunas` que não é lista, auxiliar sem projeto ou repetindo a origem, GAP sem o que falta, sem dono, sem próximo passo ou de origem não declarada → FALHA; GAP válido da origem, da auxiliar e do pacote → GAP (o do pacote em `gaps_pacote`); declaração ausente, falsa ou sem quem → FALHA; medição de tabela fora das origens → FALHA; pipeline sem responsável, sem local, com a ordem só do dataset, sem tempestividade, sem cadência, sem alerta (também com GAP), sem verificação que bloqueia ou sem canário de dados na forma B → FALHA; tabela lida fora das origens nos SQL de produção ou só nos de desenvolvimento → FALHA; segunda origem lida e completa → PASSA, sem registro → FALHA; FALHA só nesta regra dá rc 1; a SKILL.md manda a tabela ao PR ou handoff |
+| A6-l | local | relatório, não portão: o `verificar` no pacote de referência registra `rastreio_tabelas` como está; a frente do pacote preenche os blocos e declara os GAPS |
 
 Sabotagens do A2 (mutação completa e regeneração válida, `gerar` rc 0, salvo S7; isolamento provado pela lista exata):
 
@@ -307,6 +340,7 @@ no molde (D-04), execução no GCP, outra plataforma.
 | D-15 | gramática de SQL depois da r5 do momento 3 | fechada e conservadora; identidade construída de propósito é HUMANO | dono, pela ordem permanente (07/12/2026) |
 | D-16 | caminho de coluna como fonte | não aceito: todo nome com ponto em fonte é tabela; array de coluna só por UNNEST | dono, pela ordem permanente (07/12/2026) |
 | D-17 | transformação que conta na R1, depois da r17 do momento 3 (terceira reprovação seguida) | só a que chega ao resultado: de linha no caminho das linhas (principal e CTE ou tabela derivada lidas no FROM dele); de valor só na lista SELECT da principal; subconsulta de expressão não conta sozinha; janela em CTE lida só como coluna, subconsulta escalar na lista SELECT e consulta principal inteira entre parênteses reprovam (falsos positivos do lado seguro, remédio na SKILL.md). Alternativa descartada: linhagem de coluna (maior superfície, mais rodadas) | dono, pela ordem permanente (07/12/2026: redesenhar pela opção de menor risco e seguir sem perguntar) |
+| D-19 | rastreio de tabelas do GCP (regra do dono de 13/12/2026, recebida da coordenação das sessões; nome técnico pedido pelo dono) | do kit, fora do perfil: três blocos por tabela (origens e auxiliares), todos obrigatórios, com evidência vinculada por arquivo, sha256 e trecho; declaração humana de completude; GAP explica o que falta e não dispensa passo; NÃO VALIDADO exige GAP da tabela; a pipeline é o próprio pacote (verificadores `orquestracao` e `frescor` mais canário de dados por forma); resultado `rastreio_tabelas` com a tabela de rastreio, rc 1 com FALHA, e a tabela no PR ou handoff; bloco gerado na ET fica como débito (D-19b) | dono (a regra); autor (a forma, ajustável pelo dono) |
 
 ## 10. Tratamento das rodadas
 
@@ -335,6 +369,12 @@ rc 0; teste do comando · M3-31 conjunto de caminhos antes dos bytes; testes de 
 esperado por sabotagem e delta por conjuntos · M3-33 script admissível por obrigação; testes de script e forma trocados ·
 M3-34 A1a com `--gravar-et` antes da comparação · M3-35 14 pares; teste de um par ausente · M3-36 `a3b_isencoes` na
 política · M3-37 contagem.
+
+D-19 (bloco do rastreio de tabelas): momento 1 r1 Codex REPROVADO (3 altos: tabela fora dos SQL de produção, ordem
+dos SQL sem vínculo, evidência sem vínculo; 5 médios: canário por forma, identidade e GAP geral, casos por campo, casos de
+pipeline e de duas tabelas, tabela no PR ou handoff), tratados nesta versão: `auxiliares`, SQL de desenvolvimento, medições e
+declaração `rastreio`; verificadores `orquestracao` e `frescor`; evidência `{arquivo, sha256, chave}`; canário de dados por
+forma; nome qualificado e `gaps_pacote`; A6 por campo; SKILL.md, regra 7 e saída. Rodadas seguintes no PR do bloco.
 
 ## 11. Checklist dos princípios (coluna do autor)
 

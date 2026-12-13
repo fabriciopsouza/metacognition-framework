@@ -109,5 +109,12 @@
  "g_6": {
   "erro": "ABORTA: zz_teste existe sem a marca [exemplo_rf]; objeto alheio, nada foi alterado",
   "tabela_intacta": true
- }
+ },
+ "rastreio": [
+  "pedido: VALIDADO contra o relatorio de vendas de exemplo",
+  "relatorio_dia: VALIDADO contra o extrato de exemplo",
+  "pedido: NÃO VALIDADO, sem acesso ao relatorio",
+  "pedido: COM RESSALVA, arredondamento de centavos",
+  "cliente: VALIDADO contra o cadastro de exemplo"
+ ]
 }

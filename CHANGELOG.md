@@ -5,6 +5,15 @@ Maturidade: [CONSOLIDADO] / [EMERGENTE]. Confiança: [CONFIRMADO] / [INFERIDO].
 
 ## [Não lançado]
 
+### Skill pacote-publicacao: rastreio de tabelas do GCP (13/12/2026)
+
+- Regra do dono de 13/12/2026: toda tabela localizada é documentada, validada e registrada, e produz-se a pipeline a ser
+  agendada, com os GAPS apontados; o GAP não dispensa passo. No kit (D-19, fora do perfil do publicador): blocos
+  `documentacao`, `validacao` (evidência por arquivo, sha256 e trecho) e `registro` em `origens` e na nova lista
+  `auxiliares`; declaração `rastreio`; `lacunas` com dono e próximo passo; pipeline pelos verificadores `orquestracao` e
+  `frescor` mais canário de dados por forma; o `verificar` devolve `rastreio_tabelas` (tabela de rastreio) e sai rc 1 com
+  FALHA. SKILL.md (fase d, regra 7, saída), especificação (4.5, A6, D-19), fixture e canário (A6). [CONFIRMADO: canário]
+
 ### Skill pacote-publicacao: pacote de objetos de dados para publicador terceiro (13/12/2026)
 
 - `.agent/skills/pacote-publicacao/SKILL.md`: fases (a) a (h) — perfil do publicador lido da biblioteca da empresa,
